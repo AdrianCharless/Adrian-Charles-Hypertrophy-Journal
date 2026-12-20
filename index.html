@@ -171,6 +171,19 @@
   .cal-day-detail{margin-top:12px;}
 
   /* ---- Workout time (start / end) ---- */
+  /* Long unbroken names (or odd imported data) must wrap instead of stretching the page. */
+  body{overflow-wrap:break-word;}
+  .exercise-head > h3, .day-head > .date, .hist-row > span, .ex-row .ex-name, .ex-row .sets,
+  .prog-log-row > span, .time-text, .hist-title, .set-chip{min-width:0; overflow-wrap:anywhere;}
+  .day-head .pill, .pill{max-width:60%; overflow-wrap:anywhere; text-align:center;}
+  .day-head{gap:10px;}
+  .rename-card > summary{cursor:pointer; list-style:none; margin-bottom:0;}
+  .rename-card > summary::-webkit-details-marker{display:none;}
+  .rename-card > summary::after{content:'\25BE'; color:var(--muted); font-size:16px; transition:transform .15s;}
+  .rename-card[open] > summary{margin-bottom:6px;}
+  .rename-card[open] > summary::after{transform:rotate(180deg);}
+  .undo-bar{display:none; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; font-size:13px; font-weight:700; color:var(--muted);}
+  .undo-bar button{background:none; border:1px solid var(--accent); color:var(--accent); border-radius:9px; padding:6px 12px; font-size:12px; font-weight:800; font-family:inherit; flex-shrink:0;}
   .time-row{display:flex; gap:10px; margin-top:4px;}
   .time-col{flex:1; min-width:0;}
   .time-col .time-input-wrap{display:flex; gap:6px;}
@@ -294,6 +307,23 @@
 
   <!-- HISTORY VIEW -->
   <section class="view" id="view-history">
+    <details class="card rename-card" id="renameCard" style="display:none;">
+      <summary class="card-title">Rename a workout or split</summary>
+      <div class="muted" style="font-size:13px; margin:2px 0 12px;">
+        Misspelled something? Rename it here and every past workout updates.
+      </div>
+      <label class="field">What are you renaming?</label>
+      <select id="renameKind">
+        <option value="exercise">A workout</option>
+        <option value="split">A split / day</option>
+      </select>
+      <label class="field">Current name (sessions logged)</label>
+      <select id="renameFrom"></select>
+      <label class="field">Correct name</label>
+      <input id="renameTo" placeholder="Correct spelling" autocomplete="off" maxlength="60">
+      <div id="renameMsg" style="display:none; font-size:13px; font-weight:700; margin-top:8px; color:var(--accent);"></div>
+      <button class="btn secondary" id="renameBtn" style="margin-top:12px; padding:11px;">Rename workout</button>
+    </details>
     <div id="historyList"></div>
     <div class="card" id="backupCard">
       <div class="card-title">Backup</div>
@@ -353,6 +383,7 @@
   </div>
   <button class="btn secondary" id="sheetAddSetBtn" style="margin-top:12px; padding:11px;">Add set</button>
   <div id="sheetWarn" style="display:none; margin-top:8px; font-size:13px; font-weight:600; color:#D93A3A;"></div>
+  <div id="sheetUndo" class="undo-bar"></div>
   <div class="set-list" id="sheetSetList"></div>
   <button class="btn" id="sheetDoneBtn" style="margin-top:6px;">Done</button>
 </div>
@@ -380,15 +411,97 @@
 /* ---------------- Storage ---------------- */
 const STORE_KEY = 'ironlog.workouts.v1';
 
-function loadWorkouts(){
-  try{
-    const raw = localStorage.getItem(STORE_KEY);
-    if(raw) return JSON.parse(raw);
-  }catch(e){}
-  return seedData();
+/* ---------------- Data safety ---------------- */
+/* Everything read back from storage, an import, or a saved draft goes through these
+   cleaners first, so a damaged or hand-edited entry can never crash the app or inject HTML. */
+const MAX_WEIGHT = 5000, MAX_REPS = 999, MAX_SECONDS = 3600;       // limits for NEW entries typed in
+const KEEP_WEIGHT = 1000000, KEEP_REPS = 100000, KEEP_SECONDS = 1000000; // far looser: never drop real saved data
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isObj(x){ return x !== null && typeof x === 'object' && !Array.isArray(x); }
+function tidyName(s){ return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
+function isRealDate(s){
+  if(typeof s !== 'string' || !DATE_RE.test(s)) return false;
+  const [y,m,d] = s.split('-').map(Number);
+  const dt = new Date(y, m-1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m-1 && dt.getDate() === d;
 }
+function cleanSet(s){
+  if(!isObj(s)) return null;
+  const unit = s.unit === 'sec' ? 'sec' : 'reps';
+  const r = (typeof s.r === 'string' && s.r.trim() !== '') ? Number(s.r) : s.r;
+  if(typeof r !== 'number' || !Number.isInteger(r) || r < 0 || r > (unit === 'sec' ? KEEP_SECONDS : KEEP_REPS)) return null;
+  const bw = s.bw === true;
+  let w = null;
+  if(!bw && s.w !== null && s.w !== undefined && s.w !== ''){
+    w = typeof s.w === 'string' ? Number(s.w) : s.w;
+    if(typeof w !== 'number' || !Number.isFinite(w) || w < 0 || w > KEEP_WEIGHT) return null;
+  }
+  return { w, bw, r, unit };
+}
+function cleanExercise(e){
+  if(!isObj(e)) return null;
+  const name = tidyName(e.name);
+  const sets = (Array.isArray(e.sets) ? e.sets : []).map(cleanSet).filter(Boolean);
+  if(!name || !sets.length) return null;
+  return { name, sets };
+}
+function cleanDraftExercise(e){
+  if(!isObj(e)) return null;
+  const name = tidyName(e.name);
+  const sets = (Array.isArray(e.sets) ? e.sets : []).map(cleanSet).filter(Boolean);
+  if(!name && !sets.length) return null;
+  return { name, sets };
+}
+function cleanWorkout(w){
+  if(!isObj(w) || !isRealDate(w.date)) return null;
+  const split = tidyName(w.split);
+  const exercises = (Array.isArray(w.exercises) ? w.exercises : []).map(cleanExercise).filter(Boolean);
+  if(!split || !exercises.length) return null;
+  const out = {
+    id: (typeof w.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(w.id)) ? w.id : cryptoId(),
+    date: w.date, split, exercises
+  };
+  if(typeof w.startTime === 'string' && TIME_RE.test(w.startTime)) out.startTime = w.startTime;
+  if(typeof w.endTime === 'string' && TIME_RE.test(w.endTime)) out.endTime = w.endTime;
+  return out;
+}
+
+let lastRaw = null; // what this page last read from or wrote to storage
+function preserveUnreadable(raw){
+  // Never destroy data we could not understand: keep a copy under a separate key.
+  try{ localStorage.setItem(STORE_KEY + '.unreadable', raw); }catch(e){}
+}
+function loadWorkouts(){
+  let raw = null, parsed = null, ok = false;
+  try{
+    raw = localStorage.getItem(STORE_KEY);
+    lastRaw = raw;
+    if(!raw) return seedData();
+    parsed = JSON.parse(raw);
+    ok = Array.isArray(parsed);
+  }catch(e){ ok = false; }
+  if(!ok){
+    if(raw) preserveUnreadable(raw);
+    return seedData();
+  }
+  const cleaned = parsed.map(cleanWorkout).filter(Boolean);
+  if(cleaned.length !== parsed.length) preserveUnreadable(raw);
+  return cleaned;
+}
+/* Returns true if the write worked. Storage can be full or blocked (private browsing). */
 function saveWorkouts(){
-  localStorage.setItem(STORE_KEY, JSON.stringify(workouts));
+  try{
+    const raw = JSON.stringify(workouts);
+    localStorage.setItem(STORE_KEY, raw);
+    lastRaw = raw;
+    return true;
+  }catch(e){
+    return false;
+  }
+}
+function warnSaveFailed(){
+  alert("Couldn't save to this device. Storage may be full or blocked (private browsing can do this). Nothing is lost yet: your workout is still on screen. Free up some space and try again.");
 }
 
 /* Fresh installs start empty. (Previously auto-seeded with the user's own July data;
@@ -401,9 +514,10 @@ function seedData(){
 const SAMPLE_DATA = [{"date":"2026-07-01","split":"Lower Body","exercises":[{"name":"Hack squat","sets":[{"w":180,"r":8},{"w":180,"r":8}]},{"name":"Abduction","sets":[{"w":190,"r":10},{"w":200,"r":12}]},{"name":"Leg extension","sets":[{"w":60,"r":12},{"w":70,"r":12}]},{"name":"Calf raise","sets":[{"w":130,"r":12},{"w":150,"r":12}]},{"name":"Leg curl","sets":[{"w":70,"r":12},{"w":90,"r":10}]}]},{"date":"2026-07-02","split":"Upper Body","exercises":[{"name":"Bicep curl","sets":[{"w":40,"r":10},{"w":40,"r":10}]},{"name":"Hammer curl","sets":[{"w":40,"r":12},{"w":40,"r":12}]},{"name":"Chest fly","sets":[{"w":150,"r":8},{"w":135,"r":10}]},{"name":"Chest press","sets":[{"w":155,"r":12},{"w":165,"r":8}]},{"name":"Cable raises","sets":[{"w":12.5,"r":10},{"w":15,"r":10}]},{"name":"Rows","sets":[{"w":115,"r":10},{"w":115,"r":10}]},{"name":"Tricep push down","sets":[{"w":57.5,"r":8},{"w":52.5,"r":12}]},{"name":"Lat pull down","sets":[{"w":140,"r":9},{"w":140,"r":8}]},{"name":"Low row","sets":[{"w":35,"r":12},{"w":37.5,"r":12}]}]},{"date":"2026-07-04","split":"Lower Body","exercises":[{"name":"Hack squat","sets":[{"w":180,"r":10},{"w":180,"r":6}]},{"name":"Abduction","sets":[{"w":200,"r":12},{"w":210,"r":12}]},{"name":"Leg extension","sets":[{"w":70,"r":12},{"w":75,"r":12}]},{"name":"Calf raise","sets":[{"w":170,"r":12},{"w":180,"r":12}]},{"name":"Leg curl","sets":[{"w":90,"r":12},{"w":100,"r":10}]}]},{"date":"2026-07-06","split":"Upper Body","exercises":[{"name":"Bicep curl","sets":[{"w":40,"r":9},{"w":40,"r":8}]},{"name":"Chest fly","sets":[{"w":150,"r":12},{"w":155,"r":8}]},{"name":"Chest press","sets":[{"w":165,"r":8},{"w":155,"r":8}]},{"name":"Rows","sets":[{"w":115,"r":11},{"w":115,"r":11}]},{"name":"Tricep push down","sets":[{"w":57.5,"r":10},{"w":57.5,"r":9}]}]},{"date":"2026-07-07","split":"Lower Body","exercises":[{"name":"Hack squat","sets":[{"w":180,"r":12},{"w":200,"r":8}]},{"name":"Abduction","sets":[{"w":210,"r":12},{"w":220,"r":12}]},{"name":"Leg extension","sets":[{"w":80,"r":12},{"w":85,"r":12}]},{"name":"Calf raise","sets":[{"w":190,"r":12},{"w":200,"r":10}]},{"name":"Leg curl","sets":[{"w":100,"r":8},{"w":100,"r":9}]}]},{"date":"2026-07-10","split":"Lower Body","exercises":[{"name":"Hack squat","sets":[{"w":200,"r":11},{"w":200,"r":11}]},{"name":"Abduction","sets":[{"w":230,"r":12},{"w":240,"r":10}]},{"name":"Leg extension","sets":[{"w":85,"r":12},{"w":90,"r":12}]},{"name":"Calf raise","sets":[{"w":200,"r":9},{"w":200,"r":11}]},{"name":"Leg curl","sets":[{"w":100,"r":12},{"w":110,"r":9}]}]},{"date":"2026-07-10","split":"Upper Body","exercises":[{"name":"Bicep curl","sets":[{"w":40,"r":10},{"w":40,"r":9}]},{"name":"Chest fly","sets":[{"w":155,"r":9},{"w":155,"r":8}]},{"name":"Chest press","sets":[{"w":165,"r":10},{"w":165,"r":8}]},{"name":"Rows","sets":[{"w":115,"r":12},{"w":115,"r":10}]},{"name":"Tricep push down","sets":[{"w":57.5,"r":12},{"w":57.5,"r":10}]}]},{"date":"2026-07-11","split":"Upper Body","exercises":[{"name":"Chest fly (cable)","sets":[{"w":80,"r":12}]}]},{"date":"2026-07-13","split":"Lower Body","exercises":[{"name":"Hack squat","sets":[{"w":200,"r":11},{"w":200,"r":12}]},{"name":"Abduction","sets":[{"w":240,"r":10},{"w":240,"r":10}]},{"name":"Leg extension","sets":[{"w":95,"r":12},{"w":100,"r":10}]}]},{"date":"2026-07-14","split":"Upper Body","exercises":[{"name":"Bicep curl","sets":[{"w":40,"r":11},{"w":40,"r":8}]},{"name":"Chest press","sets":[{"w":165,"r":11},{"w":165,"r":9}]},{"name":"Tricep push down","sets":[{"w":57.5,"r":12},{"w":60,"r":9}]}]},{"date":"2026-07-15","split":"Shoulders and Arms","exercises":[{"name":"Shoulder smith press","sets":[{"w":155,"r":12},{"w":160,"r":10}]},{"name":"Bicep curl","sets":[{"w":40,"r":10},{"w":40,"r":8}]}]},{"date":"2026-07-16","split":"Lower Body","exercises":[{"name":"Abduction","sets":[{"w":240,"r":12},{"w":245,"r":12}]},{"name":"Leg extension","sets":[{"w":100,"r":10},{"w":100,"r":12}]}]},{"date":"2026-07-18","split":"Upper Body","exercises":[{"name":"Chest press","sets":[{"w":165,"r":10},{"w":155,"r":12}]}]},{"date":"2026-07-19","split":"Lower Body","exercises":[{"name":"Abduction","sets":[{"w":250,"r":12},{"w":260,"r":12}]},{"name":"Leg extension","sets":[{"w":105,"r":10},{"w":105,"r":10}]}]}];
 
 function loadSampleData(){
+  const before = workouts;
   const withIds = SAMPLE_DATA.map(w => ({ id: cryptoId(), ...w }));
   workouts = [...withIds, ...workouts];
-  saveWorkouts();
+  if(!saveWorkouts()){ workouts = before; warnSaveFailed(); }
 }
 
 function cryptoId(){ return 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
@@ -436,7 +550,15 @@ let editingIndex = null; // index in draftExercises being edited via sheet
 let editingWorkoutId = null; // id of a saved workout being edited via the Log tab, or null for a new workout
 let draftOriginalDate = null; // the date that was showing when this draft first got real content
 
-document.getElementById('logDate').valueAsDate = new Date();
+/* The date field must hold the user's LOCAL calendar date. Assigning a Date object to the
+   input's date property uses the UTC date, which after about 7 PM Eastern is already
+   tomorrow, so evening workouts were being filed under the next day. */
+let lastAutoDate = '';
+function setLogDateToToday(){
+  lastAutoDate = toLocalISODate(new Date());
+  document.getElementById('logDate').value = lastAutoDate;
+}
+setLogDateToToday();
 
 /* Autosaves the in-progress workout (split, date, exercises, sets) so it survives
    switching tabs, closing the app, or a phone lock, until it's actually saved or deleted.
@@ -472,26 +594,28 @@ function loadDraft(){
   if(!raw) return;
   let draft;
   try{ draft = JSON.parse(raw); }catch(e){ return; }
+  if(!isObj(draft)) return;
+  const cleanEx = (Array.isArray(draft.exercises) ? draft.exercises : []).map(cleanDraftExercise).filter(Boolean);
   const resumeEdit = !!(draft.editingId && workouts.some(w=>w.id===draft.editingId));
   if(resumeEdit){
     // Resuming an edit of a saved workout: its date belongs to that workout, so restore it.
     editingWorkoutId = draft.editingId;
-    draftExercises = draft.exercises || [];
+    draftExercises = cleanEx;
     draftOriginalDate = null;
-    if(draft.date) document.getElementById('logDate').value = draft.date;
-  } else if(draft.exercises && draft.exercises.length){
-    draftExercises = draft.exercises;
-    draftOriginalDate = draft.originalDate || draft.date || null;
+    if(isRealDate(draft.date)) document.getElementById('logDate').value = draft.date;
+  } else if(cleanEx.length){
+    draftExercises = cleanEx;
+    draftOriginalDate = isRealDate(draft.originalDate) ? draft.originalDate : (isRealDate(draft.date) ? draft.date : null);
   }
   // Start/end times belong to the unfinished workout itself, so unlike the date they do restore.
-  if(draft.startTime) document.getElementById('startTime').value = draft.startTime;
-  if(draft.endTime) document.getElementById('endTime').value = draft.endTime;
+  if(TIME_RE.test(String(draft.startTime))) document.getElementById('startTime').value = draft.startTime;
+  if(TIME_RE.test(String(draft.endTime))) document.getElementById('endTime').value = draft.endTime;
   updateDurationChip();
   // Intentionally NOT restoring draft.date here: the date field should always default to
   // today on load (already set above), not silently jump back to whenever an unfinished
   // draft was originally started. If you're finishing an old draft on a later day, set the
   // date yourself; it'll autosave from that point on same as everything else.
-  if(draft.split) setSplitField(draft.split);
+  if(typeof draft.split === 'string' && draft.split) setSplitField(draft.split);
   renderDraftNote();
 }
 
@@ -548,7 +672,7 @@ function nowHHMM(){
 /* Minutes between two HH:MM strings. If end is earlier than start, assume the
    workout ran past midnight and roll the end to the next day. */
 function minutesBetween(start, end){
-  if(!start || !end) return null;
+  if(!TIME_RE.test(String(start)) || !TIME_RE.test(String(end))) return null;
   const [sh, sm] = start.split(':').map(Number);
   const [eh, em] = end.split(':').map(Number);
   let diff = (eh*60 + em) - (sh*60 + sm);
@@ -563,7 +687,7 @@ function formatDuration(mins){
   return `${h}h ${m}m`;
 }
 function formatClock(hhmm){
-  if(!hhmm) return '';
+  if(!TIME_RE.test(String(hhmm))) return '';
   const [h, m] = hhmm.split(':').map(Number);
   const suffix = h >= 12 ? 'PM' : 'AM';
   const h12 = ((h + 11) % 12) + 1;
@@ -571,11 +695,13 @@ function formatClock(hhmm){
 }
 /* "6:30 PM – 7:45 PM · 1h 15m", or just the start/end if only one was logged. */
 function formatTimeSummary(w){
-  if(w.startTime && w.endTime){
-    return `${formatClock(w.startTime)} – ${formatClock(w.endTime)} · ${formatDuration(minutesBetween(w.startTime, w.endTime))}`;
+  const st = TIME_RE.test(String(w.startTime)) ? w.startTime : '';
+  const et = TIME_RE.test(String(w.endTime)) ? w.endTime : '';
+  if(st && et){
+    return `${formatClock(st)} – ${formatClock(et)} · ${formatDuration(minutesBetween(st, et))}`;
   }
-  if(w.startTime) return `Started ${formatClock(w.startTime)}`;
-  if(w.endTime) return `Ended ${formatClock(w.endTime)}`;
+  if(st) return `Started ${formatClock(st)}`;
+  if(et) return `Ended ${formatClock(et)}`;
   return '';
 }
 function updateDurationChip(){
@@ -621,7 +747,12 @@ function renderExerciseBlocks(){
     wrap.appendChild(block);
   });
   wrap.querySelectorAll('button.remove').forEach(b=>{
-    b.addEventListener('click', ()=>{ draftExercises.splice(+b.dataset.i,1); renderExerciseBlocks(); });
+    b.addEventListener('click', ()=>{
+      const ex = draftExercises[+b.dataset.i];
+      if(ex && ex.sets.length && !confirm(`Remove ${ex.name.trim() || 'this exercise'} and its ${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'}?`)) return;
+      draftExercises.splice(+b.dataset.i,1);
+      renderExerciseBlocks();
+    });
   });
   wrap.querySelectorAll('button[data-edit]').forEach(b=>{
     b.addEventListener('click', ()=> openSheet(+b.dataset.edit));
@@ -673,12 +804,14 @@ function openSheet(index){
   setBwToggle(!!(lastSet && lastSet.bw));
   setTimedToggle(!!(lastSet && lastSet.unit === 'sec'));
   showSheetWarn('');
+  hideUndo();
   renderSheetSets();
   renderSheetHistory();
   sheet.classList.add('active');
   sheetBackdrop.classList.add('active');
 }
 function closeSheet(){
+  hideUndo();
   sheet.classList.remove('active');
   sheetBackdrop.classList.remove('active');
   // drop empty exercises with no name
@@ -692,9 +825,10 @@ function closeSheet(){
    only half filled, the sheet stays open and says what is missing. */
 function tryCloseSheet(){
   const res = commitPendingSet();
-  if(res === 'invalid'){
-    const timed = sheetIsTimed;
-    showSheetWarn('Finish this set first: enter the ' + (timed ? 'seconds' : 'reps') + ', or clear the fields.');
+  if(res.status === 'invalid'){ showSheetWarn(res.msg); return; }
+  const ex = editingIndex !== null ? draftExercises[editingIndex] : null;
+  if(ex && !ex.name.trim() && ex.sets.length){
+    showSheetWarn('Give this exercise a name first, or remove its sets.');
     return;
   }
   showSheetWarn('');
@@ -803,6 +937,26 @@ function renderSheetHistory(){
 }
 
 
+/* Removing a set is one tap on a small ✕, so offer an Undo until the sheet is used again. */
+let lastRemovedSet = null;
+function hideUndo(){
+  lastRemovedSet = null;
+  const bar = document.getElementById('sheetUndo');
+  bar.style.display = 'none';
+  bar.innerHTML = '';
+}
+function showUndo(){
+  const bar = document.getElementById('sheetUndo');
+  bar.innerHTML = `<span>Removed ${formatSetHtml(lastRemovedSet.set)}</span><button type="button" id="sheetUndoBtn">Undo</button>`;
+  bar.style.display = 'flex';
+  document.getElementById('sheetUndoBtn').addEventListener('click', ()=>{
+    const r = lastRemovedSet;
+    if(!r) return;
+    r.ex.sets.splice(Math.min(r.i, r.ex.sets.length), 0, r.set);
+    hideUndo();
+    renderSheetSets();
+  });
+}
 function renderSheetSets(){
   const ex = draftExercises[editingIndex];
   const list = document.getElementById('sheetSetList');
@@ -814,7 +968,12 @@ function renderSheetSets(){
     list.appendChild(chip);
   });
   list.querySelectorAll('button').forEach(b=>{
-    b.addEventListener('click', ()=>{ ex.sets.splice(+b.dataset.i,1); renderSheetSets(); });
+    b.addEventListener('click', ()=>{
+      const i = +b.dataset.i;
+      lastRemovedSet = { ex, i, set: ex.sets.splice(i,1)[0] };
+      renderSheetSets();
+      showUndo();
+    });
   });
   saveDraft();
 }
@@ -825,17 +984,32 @@ function renderSheetSets(){
 function commitPendingSet(){
   const weightRaw = document.getElementById('sheetWeight').value.trim();
   const repsRaw = document.getElementById('sheetReps').value.trim();
+  // A number box holding text like "abc" or "1e999" reports an empty value, so ask the browser
+  // whether the user actually typed something unreadable instead of treating it as blank.
+  const weightEl = document.getElementById('sheetWeight'), repsEl = document.getElementById('sheetReps');
+  if(!sheetIsBodyweight && weightEl.validity && weightEl.validity.badInput) return { status:'invalid', msg:`Weight must be a number from 0 to ${MAX_WEIGHT}.` };
+  if(repsEl.validity && repsEl.validity.badInput) return { status:'invalid', msg:`${sheetIsTimed ? 'Seconds' : 'Reps'} must be a whole number from 1 to ${sheetIsTimed ? MAX_SECONDS : MAX_REPS}.` };
   const weightTyped = !sheetIsBodyweight && weightRaw !== '';
-  if(!weightTyped && repsRaw === '') return 'empty';
-  const w = sheetIsBodyweight ? null : (weightRaw === '' ? null : parseFloat(weightRaw));
-  const r = parseInt(repsRaw);
-  if((weightTyped && isNaN(w)) || isNaN(r)) return 'invalid';
-  draftExercises[editingIndex].sets.push({ w, bw: sheetIsBodyweight, r, unit: sheetIsTimed ? 'sec' : 'reps' });
+  if(!weightTyped && repsRaw === '') return { status:'empty' };
+  const ex = editingIndex !== null ? draftExercises[editingIndex] : null;
+  if(!ex || !ex.name.trim()) return { status:'invalid', msg:'Pick or type an exercise name first.' };
+  let w = null;
+  if(weightTyped){
+    w = Number(weightRaw);
+    if(!Number.isFinite(w) || w < 0 || w > MAX_WEIGHT) return { status:'invalid', msg:`Weight must be a number from 0 to ${MAX_WEIGHT}.` };
+  }
+  const label = sheetIsTimed ? 'seconds' : 'reps';
+  if(repsRaw === '') return { status:'invalid', msg:`Enter the ${label} for this set, or clear the fields.` };
+  const max = sheetIsTimed ? MAX_SECONDS : MAX_REPS;
+  const r = Number(repsRaw);
+  if(!Number.isInteger(r) || r < 1 || r > max) return { status:'invalid', msg:`${label[0].toUpperCase() + label.slice(1)} must be a whole number from 1 to ${max}.` };
+  ex.sets.push({ w, bw: sheetIsBodyweight, r, unit: sheetIsTimed ? 'sec' : 'reps' });
   // Clear both fields so a finished set can't be mistaken for a pending one when tapping Done.
   document.getElementById('sheetWeight').value = '';
   document.getElementById('sheetReps').value = '';
+  hideUndo();
   renderSheetSets();
-  return 'added';
+  return { status:'added' };
 }
 function showSheetWarn(msg){
   const el = document.getElementById('sheetWarn');
@@ -845,7 +1019,8 @@ function showSheetWarn(msg){
 document.getElementById('sheetAddSetBtn').addEventListener('click', ()=>{
   showSheetWarn('');
   const res = commitPendingSet();
-  if(res === 'added') document.getElementById(sheetIsBodyweight ? 'sheetReps' : 'sheetWeight').focus();
+  if(res.status === 'invalid') showSheetWarn(res.msg);
+  if(res.status === 'added') document.getElementById(sheetIsBodyweight ? 'sheetReps' : 'sheetWeight').focus();
 });
 
 /* ---- Edit a saved workout (reuses the Log tab) ---- */
@@ -872,7 +1047,7 @@ function startEditWorkout(id){
 document.getElementById('cancelEditBtn').addEventListener('click', ()=>{
   if(!confirm('Discard your changes to this workout?')) return;
   draftExercises = [];
-  document.getElementById('logDate').valueAsDate = new Date();
+  setLogDateToToday();
   document.getElementById('startTime').value = '';
   document.getElementById('endTime').value = '';
   setSplitField('');
@@ -882,10 +1057,21 @@ document.getElementById('cancelEditBtn').addEventListener('click', ()=>{
 });
 
 document.getElementById('saveWorkoutBtn').addEventListener('click', ()=>{
-  const split = getCurrentSplitName().trim();
+  // Reuse the spelling already in the log ("legs" -> "Legs"), and tidy stray spaces.
+  const splitNames = splitSpellings();
+  const typedSplit = tidyName(getCurrentSplitName());
+  const split = typedSplit ? (splitNames.get(typedSplit.toLowerCase()) || typedSplit) : '';
   const date = document.getElementById('logDate').value;
-  const cleaned = draftExercises.filter(e=>e.name.trim() && e.sets.length);
-  if(!split || !date || !cleaned.length){
+  const exNames = new Map();
+  allExerciseNames().forEach(n => exNames.set(n.toLowerCase(), n));
+  const cleaned = draftExercises.map(e=>{
+    const typed = tidyName(e.name);
+    if(!typed) return null;
+    const key = typed.toLowerCase();
+    if(!exNames.has(key)) exNames.set(key, typed);
+    return { name: exNames.get(key), sets: e.sets };
+  }).filter(e => e && e.sets.length);
+  if(!split || !isRealDate(date) || !cleaned.length){
     alert('Select or name a split, pick a date, and add at least one exercise with sets.');
     return;
   }
@@ -895,14 +1081,22 @@ document.getElementById('saveWorkoutBtn').addEventListener('click', ()=>{
   const entry = { id: existingIdx >= 0 ? editingWorkoutId : cryptoId(), date, split, exercises: cleaned };
   if(startTime) entry.startTime = startTime;
   if(endTime) entry.endTime = endTime;
+  const prevEntry = existingIdx >= 0 ? workouts[existingIdx] : null;
   if(existingIdx >= 0){
     workouts[existingIdx] = entry; // edited in place, same id
-    document.getElementById('logDate').valueAsDate = new Date();
-    setSplitField('');
   } else {
     workouts.unshift(entry);
   }
-  saveWorkouts();
+  if(!saveWorkouts()){
+    // Roll back and keep everything on screen so the user can try again.
+    if(existingIdx >= 0) workouts[existingIdx] = prevEntry; else workouts.shift();
+    warnSaveFailed();
+    return;
+  }
+  if(existingIdx >= 0){
+    setLogDateToToday();
+    setSplitField('');
+  }
   draftExercises = [];
   document.getElementById('startTime').value = '';
   document.getElementById('endTime').value = '';
@@ -918,7 +1112,7 @@ function populateSplitSelect(){
   const sel = document.getElementById('splitSelect');
   const newInput = document.getElementById('splitNameNew');
   const prevValue = sel.value;
-  const splits = [...new Set(workouts.map(w=>w.split))].sort((a,b)=>a.localeCompare(b));
+  const splits = [...splitSpellings().values()].sort((a,b)=>a.localeCompare(b));
   const options = ['<option value="">Select split…</option>']
     .concat(splits.map(s=>`<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`))
     .concat(['<option value="'+NEW_VALUE+'">+ New split</option>']);
@@ -1008,6 +1202,7 @@ renderExerciseBlocks();
 
 /* ---------------- History view ---------------- */
 function renderHistory(){
+  renderRenameCard();
   const list = document.getElementById('historyList');
   if(!workouts.length){
     list.innerHTML = `<div class="empty"><div class="big">No workouts logged</div>Log your first lift to see it here.<br><button class="btn ghost" id="loadSampleBtn" style="margin-top:16px; max-width:220px; margin-left:auto; margin-right:auto;">Load sample data</button></div>`;
@@ -1033,8 +1228,8 @@ function renderHistory(){
         ${formatTimeSummary(w) ? `<div class="time-text">${formatTimeSummary(w)}</div>` : ''}
         ${rows}
         <div class="card-actions">
-          <button class="btn secondary" data-edit-w="${w.id}" style="padding:9px;">Edit</button>
-          <button class="btn danger" data-del="${w.id}" style="padding:9px;">Delete</button>
+          <button class="btn secondary" data-edit-w="${escapeHtml(w.id)}" style="padding:9px;">Edit</button>
+          <button class="btn danger" data-del="${escapeHtml(w.id)}" style="padding:9px;">Delete</button>
         </div>
       </div>`;
   }).join('');
@@ -1043,15 +1238,92 @@ function renderHistory(){
   });
   list.querySelectorAll('button[data-del]').forEach(b=>{
     b.addEventListener('click', ()=>{
-      if(confirm('Delete this workout?')){
-        if(editingWorkoutId === b.dataset.del){ draftExercises = []; clearDraft(); renderExerciseBlocks(); }
+      const target = workouts.find(w=>w.id===b.dataset.del);
+      const what = target ? `your ${target.split} workout from ${formatDate(target.date)}` : 'this workout';
+      if(confirm(`Delete ${what}? This can't be undone.`)){
+        const before = workouts;
         workouts = workouts.filter(w=>w.id!==b.dataset.del);
-        saveWorkouts();
+        if(!saveWorkouts()){ workouts = before; warnSaveFailed(); renderHistory(); return; }
+        if(editingWorkoutId === b.dataset.del){ draftExercises = []; clearDraft(); renderExerciseBlocks(); }
         renderHistory();
       }
     });
   });
 }
+
+/* ---------------- Fix a spelling: rename an exercise or split everywhere ---------------- */
+function nameKey(s){ return tidyName(s).toLowerCase(); }
+
+/* Every distinct name of this kind (ignoring case and spacing) with how many workouts use it. */
+function renameOptions(kind){
+  const found = new Map();
+  workouts.forEach(w=>{
+    const seen = new Set();
+    (kind === 'split' ? [w.split] : w.exercises.map(e=>e.name)).forEach(n=>{
+      const k = nameKey(n);
+      if(seen.has(k)) return;
+      seen.add(k);
+      const cur = found.get(k);
+      if(cur) cur.n++; else found.set(k, { name: tidyName(n), n: 1 });
+    });
+  });
+  return [...found.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+function renderRenameCard(){
+  const card = document.getElementById('renameCard');
+  if(!workouts.length){ card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  const sel = document.getElementById('renameFrom');
+  const prev = sel.value;
+  const kind = document.getElementById('renameKind').value;
+  document.getElementById('renameBtn').textContent = kind === 'split' ? 'Rename split' : 'Rename workout';
+  const opts = renameOptions(kind);
+  sel.innerHTML = opts.map(o=>`<option value="${escapeHtml(o.name)}">${escapeHtml(o.name)} (${o.n})</option>`).join('');
+  if(opts.some(o=>o.name === prev)) sel.value = prev;
+}
+function sayRename(text){
+  const el = document.getElementById('renameMsg');
+  el.textContent = text;
+  el.style.display = text ? 'block' : 'none';
+}
+document.getElementById('renameKind').addEventListener('change', ()=>{ sayRename(''); renderRenameCard(); });
+document.getElementById('renameBtn').addEventListener('click', ()=>{
+  const kind = document.getElementById('renameKind').value;
+  const from = document.getElementById('renameFrom').value;
+  let to = tidyName(document.getElementById('renameTo').value);
+  if(!from) return sayRename('Pick the name you want to fix first.');
+  if(!to) return sayRename('Type the correct name.');
+  if(to.length > 60) return sayRename('That name is too long (60 characters max).');
+  if(to === from) return sayRename('That is already its name.');
+  const fromKey = nameKey(from), toKey = nameKey(to);
+  const existing = renameOptions(kind).find(o=>nameKey(o.name) === toKey);
+  if(existing && toKey !== fromKey){
+    if(!confirm(`"${existing.name}" already exists. Merge "${from}" into it? All of its history will be combined under "${existing.name}".`)) return;
+    to = existing.name;
+  }
+  const before = workouts;
+  let touched = 0;
+  workouts = workouts.map(w=>{
+    if(kind === 'split'){
+      if(nameKey(w.split) !== fromKey) return w;
+      touched++; return { ...w, split: to };
+    }
+    let hit = false;
+    const exercises = w.exercises.map(e=> nameKey(e.name) === fromKey ? (hit = true, { ...e, name: to }) : e);
+    if(!hit) return w;
+    touched++; return { ...w, exercises };
+  });
+  if(!saveWorkouts()){ workouts = before; warnSaveFailed(); return; }
+  // Keep anything unsaved on the Log tab in step with the new spelling.
+  if(kind === 'exercise') draftExercises.forEach(e=>{ if(nameKey(e.name) === fromKey) e.name = to; });
+  const keepSplit = getCurrentSplitName();
+  populateSplitSelect();
+  setSplitField(kind === 'split' && nameKey(keepSplit) === fromKey ? to : keepSplit);
+  renderExerciseBlocks(); // also autosaves the draft
+  renderHistory();
+  document.getElementById('renameTo').value = '';
+  sayRename(`Renamed "${from}" to "${to}" in ${touched} workout${touched === 1 ? '' : 's'}.`);
+});
 
 /* ---------------- Backup: export / import ---------------- */
 document.getElementById('exportBtn').addEventListener('click', ()=>{
@@ -1083,21 +1355,27 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
   reader.onload = () => {
     try{
       const parsed = JSON.parse(reader.result);
-      const incoming = Array.isArray(parsed) ? parsed : parsed.workouts;
+      const incoming = Array.isArray(parsed) ? parsed : (isObj(parsed) ? parsed.workouts : null);
       if(!Array.isArray(incoming)) throw new Error('No workouts found in this file.');
 
+      // Two workouts count as the same if their id matches or their content is identical,
+      // so importing a backup twice never doubles anything up.
+      const sig = w => { const c = cleanWorkout({ ...w, id: 'x' }); return c ? JSON.stringify([c.date, c.split, c.exercises, c.startTime || '', c.endTime || '']) : ''; };
       const existingIds = new Set(workouts.map(w=>w.id));
-      let added = 0;
-      incoming.forEach(w=>{
-        if(!w.id || !existingIds.has(w.id)){
-          workouts.push({ ...w, id: w.id && !existingIds.has(w.id) ? w.id : cryptoId() });
-          added++;
-        }
+      const existingSigs = new Set(workouts.map(sig));
+      const before = workouts;
+      const next = [...workouts];
+      let added = 0, skipped = 0;
+      incoming.forEach(raw=>{
+        const w = cleanWorkout(raw);
+        if(!w || existingIds.has(w.id) || existingSigs.has(sig(w))){ skipped++; return; }
+        next.push(w); existingIds.add(w.id); existingSigs.add(sig(w)); added++;
       });
-      saveWorkouts();
+      workouts = next;
+      if(!saveWorkouts()){ workouts = before; warnSaveFailed(); e.target.value = ''; return; }
       populateSplitSelect();
       renderHistory();
-      alert(`Imported ${added} workout${added===1?'':'s'}.`);
+      alert(`Imported ${added} workout${added===1?'':'s'}.` + (skipped ? ` Skipped ${skipped} that were invalid or already in your log.` : ''));
     }catch(err){
       alert('Could not read that file. Make sure it\'s a Hyper Trophy backup export.');
     }
@@ -1105,10 +1383,19 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
   };
   reader.readAsText(file);
 });
+/* One spelling per exercise, ignoring case and extra spaces ("squat" and "Squat" are the same lift). */
 function allExerciseNames(){
-  const names = new Set();
-  workouts.forEach(w=>w.exercises.forEach(e=>names.add(e.name)));
-  return [...names].sort((a,b)=>a.localeCompare(b));
+  const names = new Map();
+  [...workouts].sort((a,b)=> b.date.localeCompare(a.date)).forEach(w=>w.exercises.forEach(e=>{
+    const k = e.name.trim().toLowerCase();
+    if(!names.has(k)) names.set(k, e.name.trim());
+  }));
+  return [...names.values()].sort((a,b)=>a.localeCompare(b));
+}
+function splitSpellings(){
+  const m = new Map();
+  workouts.forEach(w=>{ const k = w.split.trim().toLowerCase(); if(!m.has(k)) m.set(k, w.split.trim()); });
+  return m;
 }
 
 function renderProgress(){
@@ -1130,7 +1417,7 @@ function drawProgress(exerciseName){
   const points = [];
   [...workouts].sort((a,b)=>a.date.localeCompare(b.date)).forEach(w=>{
     w.exercises.forEach(ex=>{
-      if(ex.name === exerciseName && ex.sets.length){
+      if(ex.name.trim().toLowerCase() === String(exerciseName).trim().toLowerCase() && ex.sets.length){
         const top = topWeightedSet(ex.sets);
         const volume = ex.sets.reduce((sum,s)=> sum + (typeof s.w === 'number' ? s.w*s.r : 0), 0);
         points.push({ date:w.date, top, volume, sets:ex.sets });
@@ -1288,13 +1575,13 @@ function renderCalDayDetail(){
    These two helpers keep every display and stat calculation null-safe in one place. */
 function formatSetHtml(s){
   const unit = s.unit === 'sec' ? 'sec' : 'reps';
-  const countText = unit === 'sec' ? `${s.r}s` : `${s.r}`;
+  const countText = unit === 'sec' ? `${escapeHtml(s.r)}s` : `${escapeHtml(s.r)}`;
   const sep = unit === 'sec' ? ' · ' : '×';
   if(s.bw){
     return `<b>BW</b>${sep}${countText}`;
   }
   if(s.w !== null && s.w !== undefined && s.w !== ''){
-    return `<b>${s.w}</b>${sep}${countText}`;
+    return `<b>${escapeHtml(s.w)}</b>${sep}${countText}`;
   }
   return unit === 'sec' ? `${countText}` : `${countText} reps`;
 }
@@ -1309,11 +1596,45 @@ function escapeHtml(str){
 }
 function formatDate(iso){
   const d = new Date(iso + 'T00:00:00');
+  if(isNaN(d.getTime())) return 'Unknown date';
   return d.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' });
 }
 
 /* Belt-and-suspenders: also catch app close/backgrounding even if some interaction
    somehow missed an explicit saveDraft() call above. */
+/* Keep several open copies of the app in step. If another tab saved something, pick it up
+   before this tab can overwrite it with an out-of-date list. */
+function reloadFromStorage(){
+  let raw = null;
+  try{ raw = localStorage.getItem(STORE_KEY); }catch(e){ return; }
+  if(raw === lastRaw) return;
+  workouts = loadWorkouts();
+  const keepSplit = getCurrentSplitName();
+  populateSplitSelect();
+  setSplitField(keepSplit);
+  const active = document.querySelector('.tab-btn.active');
+  const key = active && active.dataset.view;
+  if(key === 'history') renderHistory();
+  if(key === 'progress') renderProgress();
+  if(key === 'calendar') renderCalendar();
+  renderDraftNote();
+}
+window.addEventListener('storage', e => { if(e.key === STORE_KEY || e.key === null) reloadFromStorage(); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden) reloadFromStorage(); });
+
+/* If the app was left open (or suspended) overnight, the date field would still show the
+   previous day. When it becomes visible again, move it to today, but only if the user never
+   changed it themselves and they aren't in the middle of editing a saved workout. */
+function refreshStaleDate(){
+  if(editingWorkoutId) return;
+  const field = document.getElementById('logDate');
+  if(field.value === lastAutoDate && toLocalISODate(new Date()) !== lastAutoDate){
+    setLogDateToToday();
+    saveDraft();
+  }
+}
+document.addEventListener('visibilitychange', () => { if(!document.hidden) refreshStaleDate(); });
+window.addEventListener('focus', refreshStaleDate);
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState === 'hidden') saveDraft();
 });
