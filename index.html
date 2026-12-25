@@ -216,6 +216,43 @@
     padding:9px 12px; border-radius:9px; margin-bottom:12px; display:none;
   }
 
+
+  /* ---- Social / cloud ---- */
+  textarea{background:var(--surface2); border:1px solid var(--line); color:var(--chalk); border-radius:12px; padding:11px 12px; font-size:16px; font-family:inherit; width:100%; resize:vertical;}
+  .small{font-size:12px;}
+  .card-title{font-weight:800; font-size:15px; margin-bottom:8px;}
+  .seg{display:flex; gap:4px; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:4px; margin-bottom:14px;}
+  .seg button{flex:1; background:none; border:none; color:var(--muted); font-weight:700; font-size:14px; padding:9px 4px; border-radius:9px; font-family:inherit;}
+  .seg button.on{background:var(--accent); color:var(--accent-text);}
+  .soc-msg{background:var(--surface2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:13px; margin:0 0 12px; overflow-wrap:anywhere;}
+  .linkbtn{background:none; border:none; color:var(--steel); font-weight:700; font-size:13px; padding:6px 2px; font-family:inherit; text-decoration:underline;}
+  .linkbtn.danger-text{color:var(--danger); text-decoration:none;}
+  .auth-links{display:flex; justify-content:space-between; margin-top:10px;}
+  .avatar{flex:0 0 38px; width:38px; height:38px; border-radius:50%; background:var(--accent); color:var(--accent-text); display:flex; align-items:center; justify-content:center; font-weight:800;}
+  .post-head{display:flex; align-items:center; gap:10px; margin-bottom:10px;}
+  .post-who{flex:1; min-width:0; overflow-wrap:anywhere;}
+  .caption{margin:0 0 10px; overflow-wrap:anywhere; white-space:pre-wrap;}
+  .post-workout{background:var(--surface2); border:1px solid var(--line); border-radius:12px; padding:10px 12px;}
+  .post-actions{display:flex; align-items:center; gap:14px; margin:10px 0 4px;}
+  .like-btn{background:none; border:1px solid var(--line); color:var(--muted); border-radius:20px; padding:6px 14px; font-weight:700; font-size:14px; font-family:inherit;}
+  .like-btn.liked{color:var(--danger); border-color:var(--danger);}
+  .comment{font-size:14px; padding:4px 0; overflow-wrap:anywhere;}
+  .comment-form{display:flex; gap:8px; margin-top:8px;}
+  .comment-form input{flex:1 1 auto; width:auto; min-width:0;}
+  .comment-form .btn, form[data-form="search"] .btn{flex:0 0 auto; width:auto; margin-top:0; padding:0 16px;}
+  form[data-form="search"] input{flex:1 1 auto; width:auto; min-width:0;}
+  .person{display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--line);}
+  .person:first-of-type{border-top:none;}
+  .person-btns{display:flex; gap:6px;}
+  .person-btns .btn{margin-top:0; padding:8px 12px; font-size:13px; width:auto;}
+  .static-field{padding:11px 12px; background:var(--surface2); border:1px solid var(--line); border-radius:12px; color:var(--muted);}
+  .feed-top{margin-bottom:12px;}
+  .tab-btn{position:relative;}
+  .tab-btn.has-badge::after{content:attr(data-badge); position:absolute; top:0; left:calc(50% + 6px); background:var(--danger); color:#fff; font-size:10px; font-weight:800; min-width:16px; height:16px; border-radius:8px; display:flex; align-items:center; justify-content:center; padding:0 4px;}
+  .no-cloud .tab-btn[data-view="social"], .no-cloud [data-share-w]{display:none !important;}
+  #shareSheet{z-index:31;}
+  #shareBackdrop{z-index:30;}
+
   /* modal */
   .sheet-backdrop{
     position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:none;
@@ -344,6 +381,11 @@
     <div id="progressBody"></div>
   </section>
 
+  <!-- SOCIAL VIEW -->
+  <section class="view" id="view-social">
+    <div id="socialBody"></div>
+  </section>
+
   <!-- CALENDAR VIEW -->
   <section class="view" id="view-calendar">
     <div class="card">
@@ -388,6 +430,12 @@
   <button class="btn" id="sheetDoneBtn" style="margin-top:6px;">Done</button>
 </div>
 
+<div class="sheet-backdrop" id="shareBackdrop"></div>
+<div class="sheet" id="shareSheet">
+  <div class="sheet-handle"></div>
+  <div id="shareBody"></div>
+</div>
+
 <nav class="tabs">
   <button class="tab-btn active" data-view="log">
     <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
@@ -405,8 +453,13 @@
     <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke-linecap="round"/></svg>
     Calendar
   </button>
+  <button class="tab-btn" data-view="social">
+    <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.4 0 4 1.8 4 4.5" stroke-linecap="round"/></svg>
+    Social
+  </button>
 </nav>
 
+<script src="config.js"></script>
 <script>
 /* ---------------- Storage ---------------- */
 const STORE_KEY = 'ironlog.workouts.v1';
@@ -495,6 +548,7 @@ function saveWorkouts(){
     const raw = JSON.stringify(workouts);
     localStorage.setItem(STORE_KEY, raw);
     lastRaw = raw;
+    try{ cloudNoteChange(); }catch(e){ /* sync bookkeeping must never block a save */ }
     return true;
   }catch(e){
     return false;
@@ -525,8 +579,8 @@ function cryptoId(){ return 'w' + Date.now().toString(36) + Math.random().toStri
 let workouts = loadWorkouts();
 
 /* ---------------- Nav ---------------- */
-const views = { log: document.getElementById('view-log'), history: document.getElementById('view-history'), progress: document.getElementById('view-progress'), calendar: document.getElementById('view-calendar') };
-const titles = { log: ['Log', "Today's Lift"], history: ['History', 'Past Workouts'], progress: ['Progress', 'Exercise Trends'], calendar: ['Calendar', 'Gym Days'] };
+const views = { log: document.getElementById('view-log'), history: document.getElementById('view-history'), progress: document.getElementById('view-progress'), calendar: document.getElementById('view-calendar'), social: document.getElementById('view-social') };
+const titles = { log: ['Log', "Today's Lift"], history: ['History', 'Past Workouts'], progress: ['Progress', 'Exercise Trends'], calendar: ['Calendar', 'Gym Days'], social: ['Social', 'Friends & Feed'] };
 
 document.querySelectorAll('.tab-btn').forEach(btn=>{
   btn.addEventListener('click', ()=>{
@@ -540,6 +594,7 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
     if(key==='history') renderHistory();
     if(key==='progress') renderProgress();
     if(key==='calendar') renderCalendar();
+    if(key==='social') openSocial();
   });
 });
 
@@ -1229,12 +1284,16 @@ function renderHistory(){
         ${rows}
         <div class="card-actions">
           <button class="btn secondary" data-edit-w="${escapeHtml(w.id)}" style="padding:9px;">Edit</button>
+          <button class="btn secondary" data-share-w="${escapeHtml(w.id)}" style="padding:9px;">Share</button>
           <button class="btn danger" data-del="${escapeHtml(w.id)}" style="padding:9px;">Delete</button>
         </div>
       </div>`;
   }).join('');
   list.querySelectorAll('button[data-edit-w]').forEach(b=>{
     b.addEventListener('click', ()=> startEditWorkout(b.dataset.editW));
+  });
+  list.querySelectorAll('button[data-share-w]').forEach(b=>{
+    b.addEventListener('click', ()=> openShare(b.dataset.shareW));
   });
   list.querySelectorAll('button[data-del]').forEach(b=>{
     b.addEventListener('click', ()=>{
@@ -1639,6 +1698,762 @@ document.addEventListener('visibilitychange', () => {
   if(document.visibilityState === 'hidden') saveDraft();
 });
 window.addEventListener('pagehide', saveDraft);
+
+/* =====================================================================
+   CLOUD: account, automatic sync, friends and feed.
+   Everything here is optional. If config.js has no Supabase address the whole block
+   stays idle and the app behaves exactly like the offline-only version.
+   Local-first: workouts are always saved on this device first, then copied to the
+   cloud in the background whenever there is a connection.
+   ===================================================================== */
+const CFG = (window.HT_CONFIG && typeof window.HT_CONFIG === 'object') ? window.HT_CONFIG : {};
+const CLOUD_URL = String(CFG.supabaseUrl || '').trim().replace(/\/+$/, '');
+const CLOUD_KEY = String(CFG.supabaseAnonKey || '').trim();
+const CLOUD_ON = (/^https:\/\/[^\s\/]+$/i.test(CLOUD_URL) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(CLOUD_URL)) && CLOUD_KEY.length > 20;
+
+const AUTH_KEY = 'ironlog.auth.v1';        // the signed-in session
+const SYNC_KEY = 'ironlog.sync.v1';        // which account this device's data belongs to, and the pull cursor
+const STAMP_KEY = 'ironlog.stamps.v1';     // per workout: content fingerprint and last-changed time
+const PUSHED_KEY = 'ironlog.pushed.v1';    // per workout: fingerprint last confirmed uploaded
+const TOMB_KEY = 'ironlog.tombstones.v1';  // deletions that still need to reach the cloud
+const EPOCH = '1970-01-01T00:00:00Z';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+function jget(key, fallback){
+  try{ const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); }catch(e){ return fallback; }
+}
+function jset(key, val){
+  try{ localStorage.setItem(key, JSON.stringify(val)); return true; }catch(e){ return false; }
+}
+function jdel(key){ try{ localStorage.removeItem(key); }catch(e){} }
+
+let auth = CLOUD_ON ? jget(AUTH_KEY, null) : null;
+if(auth && (typeof auth.access !== 'string' || typeof auth.refresh !== 'string' || !UUID_RE.test(String(auth.uid)))) auth = null;
+let me = null;                 // {id, username, display_name}
+let authNotice = '';           // shown on the sign-in card (for example "session expired")
+
+/* ---------- tiny HTTP layer ---------- */
+async function rawFetch(path, opts){
+  opts = opts || {};
+  const h = Object.assign({ apikey: CLOUD_KEY, Authorization: 'Bearer ' + (opts.token || CLOUD_KEY) }, opts.headers || {});
+  if(opts.body !== undefined) h['Content-Type'] = 'application/json';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try{
+    const r = await fetch(CLOUD_URL + path, {
+      method: opts.method || 'GET', headers: h, signal: ctl.signal,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+    });
+    let data = null;
+    const txt = await r.text();
+    if(txt){ try{ data = JSON.parse(txt); }catch(e){ data = txt; } }
+    return { ok: r.ok, status: r.status, data };
+  }catch(e){
+    return { ok: false, status: 0, data: null, offline: true };
+  }finally{
+    clearTimeout(timer);
+  }
+}
+function setSession(d){
+  const prev = auth || {};
+  const u = isObj(d.user) ? d.user : {};
+  auth = {
+    access: d.access_token, refresh: d.refresh_token || prev.refresh,
+    exp: Date.now() + (Number(d.expires_in) || 3600) * 1000,
+    uid: u.id || prev.uid, email: u.email || prev.email || ''
+  };
+  jset(AUTH_KEY, auth);
+}
+let refreshing = null;
+async function ensureToken(force){
+  if(!auth) return null;
+  if(!force && auth.exp - Date.now() > 60000) return auth.access;
+  if(!refreshing){
+    refreshing = (async () => {
+      try{
+        const r = await rawFetch('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: auth.refresh } });
+        if(r.ok && isObj(r.data) && r.data.access_token){ setSession(r.data); return auth.access; }
+        if(r.status === 400 || r.status === 401 || r.status === 403) sessionExpired();
+        return null;
+      }finally{ refreshing = null; }
+    })();
+  }
+  return refreshing;
+}
+async function api(method, path, body, headers){
+  let token = await ensureToken(false);
+  if(!token) return { ok: false, status: 0, data: null, offline: true };
+  let r = await rawFetch(path, { method, body, headers, token });
+  if(r.status === 401){
+    token = await ensureToken(true);
+    if(!token) return r;
+    r = await rawFetch(path, { method, body, headers, token });
+  }
+  return r;
+}
+function sessionExpired(){
+  auth = null; me = null; jdel(AUTH_KEY);
+  authNotice = 'Your session expired. Sign in again to keep syncing. Your workouts are safe on this device.';
+  updateSocialBadge();
+  if(currentViewKey() === 'social') renderSocial();
+}
+function errText(r, fallback){
+  if(!r || r.status === 0) return "Can't reach the server. Check your connection and try again.";
+  const d = r.data;
+  let m = isObj(d) ? (d.msg || d.error_description || d.message || d.error) : (typeof d === 'string' ? d : '');
+  m = String(m || '').slice(0, 200);
+  if(/invalid login/i.test(m)) return 'Wrong email or password.';
+  if(/already registered|already been registered/i.test(m)) return 'That email already has an account. Try signing in.';
+  if(/password.*(short|least|weak)/i.test(m) || /weak/i.test(m)) return m;
+  if(/rate limit|too many/i.test(m)) return 'Too many tries. Wait a minute and try again.';
+  if(/not confirmed/i.test(m)) return 'Confirm your email first (check your inbox), then sign in.';
+  return m || fallback || 'Something went wrong. Try again.';
+}
+
+/* ---------- change tracking: what has changed since the last upload ---------- */
+function hashStr(s){ let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length.toString(36); }
+function canonWorkout(w){ const c = cleanWorkout(w); return c || null; }
+function canonJson(w){ const c = canonWorkout(w); return c ? JSON.stringify(c) : null; }
+
+/* Runs once at start: workouts that existed before cloud support get the oldest possible
+   timestamp, so anything already in the cloud wins a tie and nothing local is ever lost. */
+function cloudInitStamps(){
+  if(!CLOUD_ON) return;
+  if(localStorage.getItem(STAMP_KEY) !== null) return;
+  const stamps = {};
+  for(const w of workouts){ const j = canonJson(w); if(j) stamps[w.id] = { h: hashStr(j), u: 1 }; }
+  jset(STAMP_KEY, stamps);
+}
+/* Called after every successful local save. */
+function cloudNoteChange(){
+  if(!CLOUD_ON) return;
+  const stamps = jget(STAMP_KEY, {}), tombs = jget(TOMB_KEY, {}), pushed = jget(PUSHED_KEY, {});
+  const now = Date.now(); const seen = {};
+  for(const w of workouts){
+    const j = canonJson(w); if(!j) continue;
+    seen[w.id] = true;
+    const h = hashStr(j), s = stamps[w.id];
+    if(!s) stamps[w.id] = { h, u: now };
+    else if(s.h !== h) stamps[w.id] = { h, u: Math.max(now, s.u + 1) };
+    if(tombs[w.id] && !(s && s.h === h)) delete tombs[w.id];
+  }
+  for(const id of Object.keys(stamps)){
+    if(seen[id]) continue;
+    if(pushed[id] !== undefined) tombs[id] = Math.max(now, stamps[id].u + 1);
+    delete stamps[id]; delete pushed[id];
+  }
+  jset(STAMP_KEY, stamps); jset(TOMB_KEY, tombs); jset(PUSHED_KEY, pushed);
+  if(auth) syncSoon(2000);
+  updateSyncLine();
+}
+function unsyncedCount(){
+  if(!CLOUD_ON) return 0;
+  const stamps = jget(STAMP_KEY, {}), pushed = jget(PUSHED_KEY, {}), tombs = jget(TOMB_KEY, {});
+  let n = Object.keys(tombs).length;
+  for(const w of workouts){ const s = stamps[w.id]; if(s && pushed[w.id] !== s.h) n++; }
+  return n;
+}
+
+/* ---------- sync engine ---------- */
+const sync = { busy: false, again: false, timer: null, last: 0, err: '' };
+function syncSoon(ms){ if(!CLOUD_ON || !auth) return; clearTimeout(sync.timer); sync.timer = setTimeout(syncNow, ms == null ? 1500 : ms); }
+
+async function cloudPush(){
+  const stamps = jget(STAMP_KEY, {}), pushed = jget(PUSHED_KEY, {}), tombs = jget(TOMB_KEY, {});
+  const rows = [];
+  for(const w of workouts){
+    const s = stamps[w.id], c = canonWorkout(w);
+    if(!s || !c || pushed[w.id] === s.h) continue;
+    rows.push({ user_id: auth.uid, id: w.id, data: c, deleted: false, updated_at: s.u, _h: s.h });
+  }
+  for(const id of Object.keys(tombs)) rows.push({ user_id: auth.uid, id, data: {}, deleted: true, updated_at: tombs[id], _t: true });
+  if(!rows.length) return;
+  const send = async (list) => api('POST', '/rest/v1/workouts?on_conflict=user_id,id',
+    list.map(r => ({ user_id: r.user_id, id: r.id, data: r.data, deleted: r.deleted, updated_at: r.updated_at })),
+    { Prefer: 'resolution=merge-duplicates,return=minimal' });
+  const markDone = (list) => {
+    const p = jget(PUSHED_KEY, {}), t = jget(TOMB_KEY, {});
+    for(const r of list){
+      if(r._t){ if(t[r.id] === r.updated_at) delete t[r.id]; delete p[r.id]; }
+      else p[r.id] = r._h;
+    }
+    jset(PUSHED_KEY, p); jset(TOMB_KEY, t);
+  };
+  let bad = 0;
+  for(let i = 0; i < rows.length; i += 100){
+    const chunk = rows.slice(i, i + 100);
+    const r = await send(chunk);
+    if(r.ok){ markDone(chunk); continue; }
+    if(r.status === 0) throw new Error('offline');
+    if(r.status === 401 || r.status === 403) throw new Error('auth');
+    if(r.status >= 500) throw new Error('server');
+    // A 4xx means one bad row. Send them one at a time so a single bad row cannot block the rest.
+    for(const one of chunk){
+      const r1 = await send([one]);
+      if(r1.ok) markDone([one]);
+      else if(r1.status === 0) throw new Error('offline');
+      else if(r1.status >= 500 || r1.status === 401) throw new Error('server');
+      else bad++;
+    }
+  }
+  if(bad) throw new Error('bad:' + bad);
+}
+
+/* Merge rows from the cloud into this device. Newest change wins, per workout. */
+function applyRemote(rows){
+  const stamps = jget(STAMP_KEY, {}), tombs = jget(TOMB_KEY, {}), pushed = jget(PUSHED_KEY, {});
+  const orig = { stamps: JSON.stringify(stamps), tombs: JSON.stringify(tombs), pushed: JSON.stringify(pushed) };
+  const byId = new Map(workouts.map(w => [w.id, w]));
+  let changed = false;
+  for(const row of rows){
+    if(!isObj(row) || typeof row.id !== 'string' || !ID_RE.test(row.id)) continue;
+    const ru = Number(row.updated_at);
+    if(!isFinite(ru)) continue;
+    const local = byId.get(row.id);
+    const ls = stamps[row.id];
+    const lu = ls ? ls.u : (local ? 1 : 0);
+    if(Math.max(lu, tombs[row.id] || 0) >= ru) continue;
+    if(row.deleted){
+      if(local){ byId.delete(row.id); changed = true; }
+      delete stamps[row.id]; delete tombs[row.id]; delete pushed[row.id];
+      continue;
+    }
+    const c = cleanWorkout(Object.assign({}, isObj(row.data) ? row.data : {}, { id: row.id }));
+    if(!c) continue;
+    const h = hashStr(JSON.stringify(c));
+    byId.set(row.id, c); stamps[row.id] = { h, u: ru }; pushed[row.id] = h; delete tombs[row.id];
+    changed = true;
+  }
+  if(!changed){ jset(STAMP_KEY, stamps); jset(TOMB_KEY, tombs); jset(PUSHED_KEY, pushed); return false; }
+  jset(STAMP_KEY, stamps); jset(TOMB_KEY, tombs); jset(PUSHED_KEY, pushed);
+  const before = workouts;
+  workouts = [...byId.values()];
+  if(!saveWorkouts()){
+    workouts = before;
+    try{ localStorage.setItem(STAMP_KEY, orig.stamps); localStorage.setItem(TOMB_KEY, orig.tombs); localStorage.setItem(PUSHED_KEY, orig.pushed); }catch(e){}
+    throw new Error('storage');
+  }
+  return true;
+}
+async function cloudPull(){
+  const st = jget(SYNC_KEY, null) || { uid: auth.uid, cursor: EPOCH };
+  let cursor = typeof st.cursor === 'string' ? st.cursor : EPOCH;
+  let any = false, lastSeen = null;
+  for(let guard = 0; guard < 200; guard++){
+    const r = await api('GET', '/rest/v1/workouts?select=id,data,deleted,updated_at,synced_at&synced_at=gte.' + encodeURIComponent(cursor) + '&order=synced_at.asc&limit=500');
+    if(r.status === 0) throw new Error('offline');
+    if(r.status === 401 || r.status === 403) throw new Error('auth');
+    if(!r.ok || !Array.isArray(r.data)) throw new Error('server');
+    const rows = r.data;
+    if(!rows.length) break;
+    if(applyRemote(rows)) any = true;
+    lastSeen = rows[rows.length - 1].synced_at || lastSeen;
+    if(rows.length < 500) break;
+    if(!lastSeen || lastSeen === cursor) break;
+    cursor = lastSeen;
+  }
+  if(lastSeen){
+    // Step back a few seconds so a row that committed late can never be skipped. Re-reading is harmless.
+    const t = Date.parse(lastSeen);
+    st.cursor = isFinite(t) ? new Date(t - 10000).toISOString() : EPOCH;
+    st.uid = auth.uid;
+    jset(SYNC_KEY, st);
+  }
+  return any;
+}
+async function syncNow(){
+  if(!CLOUD_ON || !auth) return;
+  if(sync.busy){ sync.again = true; return; }
+  sync.busy = true; sync.err = ''; updateSyncLine();
+  let pulled = false;
+  try{
+    await cloudPush();
+    if(!editingWorkoutId) pulled = await cloudPull();
+    sync.last = Date.now();
+  }catch(e){
+    const m = String(e && e.message || e);
+    sync.err = m === 'offline' ? 'Offline. Will sync when you are back online.'
+      : m === 'auth' ? 'Sign in again to keep syncing.'
+      : m === 'storage' ? 'Not enough space on this device to store synced workouts.'
+      : m.startsWith('bad:') ? m.slice(4) + ' workout(s) could not be uploaded.'
+      : 'Sync hit a server problem. Will retry.';
+  }finally{
+    sync.busy = false;
+    updateSyncLine();
+    if(pulled) refreshViewsAfterSync();
+    if(sync.again){ sync.again = false; syncSoon(500); }
+  }
+}
+function refreshViewsAfterSync(){
+  const keepSplit = getCurrentSplitName();
+  populateSplitSelect();
+  setSplitField(keepSplit);
+  const key = currentViewKey();
+  if(key === 'history') renderHistory();
+  if(key === 'progress') renderProgress();
+  if(key === 'calendar') renderCalendar();
+  renderDraftNote();
+}
+function currentViewKey(){ const a = document.querySelector('.tab-btn.active'); return a ? a.dataset.view : ''; }
+function syncLineText(){
+  if(!auth) return '';
+  if(sync.busy) return 'Syncing...';
+  const n = unsyncedCount();
+  if(sync.err) return sync.err + (n ? ' (' + n + ' waiting)' : '');
+  if(n) return n + ' change' + (n === 1 ? '' : 's') + ' waiting to upload';
+  if(sync.last) return 'All workouts backed up';
+  return 'Ready to sync';
+}
+function updateSyncLine(){
+  const el = document.getElementById('syncLine');
+  if(el) el.textContent = syncLineText();
+}
+
+/* ---------- sign in / out ---------- */
+async function loadMe(){
+  if(!auth) return;
+  const r = await api('GET', '/rest/v1/profiles?select=id,username,display_name&id=eq.' + encodeURIComponent(auth.uid));
+  if(r.ok && Array.isArray(r.data) && r.data[0]) me = r.data[0];
+}
+function stashOtherAccount(oldUid){
+  // Set the previous account's workouts aside (never mixed in, never thrown away).
+  const raw = localStorage.getItem(STORE_KEY);
+  if(raw){ localStorage.setItem(STORE_KEY + '.account.' + String(oldUid).slice(0, 8), raw); } // throws if it cannot be kept
+  jdel(STAMP_KEY); jdel(PUSHED_KEY); jdel(TOMB_KEY);
+  workouts = [];
+  if(!saveWorkouts()) throw new Error('storage');
+  jset(STAMP_KEY, {});
+  refreshViewsAfterSync();
+}
+async function afterSignIn(){
+  const st = jget(SYNC_KEY, null);
+  if(st && st.uid && st.uid !== auth.uid){
+    if(!confirm('This device still holds workouts from a different account. They will be kept in a backup on this device and not mixed into this account. Continue?')){
+      await cloudSignOut();
+      return false;
+    }
+    try{ stashOtherAccount(st.uid); }
+    catch(e){ alert("Couldn't set the other account's workouts aside (storage is full), so you were not signed in. Nothing was changed."); await cloudSignOut(); return false; }
+  }
+  jset(SYNC_KEY, { uid: auth.uid, cursor: EPOCH });
+  authNotice = '';
+  await loadMe();
+  soc.feed = null; soc.fr = null;
+  syncSoon(0);
+  updateSocialBadge();
+  return true;
+}
+async function cloudSignIn(email, password){
+  const r = await rawFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
+  if(!r.ok || !isObj(r.data) || !r.data.access_token) return { error: errText(r, 'Could not sign in.') };
+  setSession(r.data);
+  const ok = await afterSignIn();
+  return ok ? { ok: true } : { error: '' };
+}
+async function cloudSignUp(email, password, username, display){
+  const r = await rawFetch('/auth/v1/signup', { method: 'POST', body: { email, password, data: { username, display_name: display } } });
+  if(!r.ok) return { error: errText(r, 'Could not create the account.') };
+  if(isObj(r.data) && r.data.access_token){
+    setSession(r.data);
+    const ok = await afterSignIn();
+    return ok ? { ok: true } : { error: '' };
+  }
+  return { ok: true, confirm: true };
+}
+async function cloudSignOut(){
+  const token = auth && auth.access;
+  if(token) rawFetch('/auth/v1/logout', { method: 'POST', token }); // best effort
+  auth = null; me = null; jdel(AUTH_KEY);
+  soc.feed = null; soc.fr = null; soc.tab = 'feed';
+  clearTimeout(sync.timer);
+  updateSocialBadge();
+  if(currentViewKey() === 'social') renderSocial();
+}
+
+/* ---------- Social tab ---------- */
+const soc = { tab: 'feed', mode: 'signin', fv: {}, feed: null, more: false, profiles: {}, likes: {}, comments: {}, drafts: {}, fr: null, results: null, query: '', msg: '', busy: false, loading: false };
+const socEl = () => document.getElementById('socialBody');
+
+function ago(iso){
+  const t = Date.parse(iso); if(!isFinite(t)) return '';
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if(s < 60) return 'just now';
+  if(s < 3600) return Math.floor(s / 60) + 'm ago';
+  if(s < 86400) return Math.floor(s / 3600) + 'h ago';
+  if(s < 86400 * 7) return Math.floor(s / 86400) + 'd ago';
+  return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+function nameOf(uid){ const p = soc.profiles[uid]; return p ? (p.display_name || p.username) : 'Someone'; }
+function avatar(uid){ const n = nameOf(uid); return '<div class="avatar">' + escapeHtml((n[0] || '?').toUpperCase()) + '</div>'; }
+function updateSocialBadge(){
+  const b = document.querySelector('.tab-btn[data-view="social"]'); if(!b) return;
+  const n = soc.fr ? soc.fr.incoming.length : 0;
+  b.classList.toggle('has-badge', n > 0);
+  b.setAttribute('data-badge', n > 0 ? String(n) : '');
+}
+
+function renderSocial(){
+  const root = socEl(); if(!root) return;
+  if(!CLOUD_ON){
+    root.innerHTML = '<div class="card"><div class="card-title">Accounts are not set up yet</div><p class="muted">This copy of the app has no cloud connection configured, so it works as a private offline log. Follow the setup guide in the project (docs/SUPABASE_SETUP.md) to turn on accounts, backup and friends.</p></div>';
+    return;
+  }
+  if(!auth){ root.innerHTML = authHtml(); return; }
+  const tabs = [['feed', 'Feed'], ['friends', 'Friends' + (soc.fr && soc.fr.incoming.length ? ' (' + soc.fr.incoming.length + ')' : '')], ['me', 'Me']];
+  let body = '';
+  if(soc.tab === 'feed') body = feedHtml();
+  else if(soc.tab === 'friends') body = friendsHtml();
+  else body = meHtml();
+  root.innerHTML = '<div class="seg">' + tabs.map(t => '<button data-act="tab" data-tab="' + t[0] + '" class="' + (soc.tab === t[0] ? 'on' : '') + '">' + escapeHtml(t[1]) + '</button>').join('') + '</div>' +
+    (soc.msg ? '<div class="soc-msg" role="status">' + escapeHtml(soc.msg) + '</div>' : '') + body;
+}
+function authHtml(){
+  const up = soc.mode === 'signup';
+  return '<div class="card">' +
+    '<div class="card-title">' + (up ? 'Create your account' : 'Sign in') + '</div>' +
+    '<p class="muted small">Back up your workouts automatically, use them on any phone, and share with friends. Your log stays private: friends only see what you post.</p>' +
+    (authNotice ? '<div class="soc-msg">' + escapeHtml(authNotice) + '</div>' : '') +
+    (soc.msg ? '<div class="soc-msg" role="status">' + escapeHtml(soc.msg) + '</div>' : '') +
+    '<form data-form="' + (up ? 'signup' : 'signin') + '" autocomplete="on">' +
+    '<label class="field">Email</label><input type="email" name="email" autocomplete="email" autocapitalize="none" value="' + escapeHtml(soc.fv.email || '') + '" required>' +
+    (up ? '<label class="field">Username (letters, numbers, underscore, 3 to 20)</label><input type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" value="' + escapeHtml(soc.fv.username || '') + '" required>' +
+          '<label class="field">Display name (optional)</label><input type="text" name="display" maxlength="40" autocomplete="nickname" value="' + escapeHtml(soc.fv.display || '') + '">' : '') +
+    '<label class="field">Password' + (up ? ' (8 or more characters)' : '') + '</label><input type="password" name="password" autocomplete="' + (up ? 'new-password' : 'current-password') + '" minlength="' + (up ? 8 : 1) + '" required>' +
+    '<button class="btn" type="submit" style="margin-top:14px;"' + (soc.busy ? ' disabled' : '') + '>' + (soc.busy ? 'One moment...' : (up ? 'Create account' : 'Sign in')) + '</button>' +
+    '</form>' +
+    '<div class="auth-links"><button class="linkbtn" data-act="mode" data-mode="' + (up ? 'signin' : 'signup') + '">' + (up ? 'I already have an account' : 'Create an account') + '</button>' +
+    (up ? '' : '<button class="linkbtn" data-act="forgot">Forgot password</button>') + '</div></div>';
+}
+function postHtml(p){
+  const w = cleanWorkout(Object.assign({}, isObj(p.snapshot) ? p.snapshot : {}, { id: 'snap' }));
+  const mine = auth && p.user_id === auth.uid;
+  const likes = soc.likes[p.id] || new Set();
+  const liked = auth && likes.has(auth.uid);
+  const cms = soc.comments[p.id] || [];
+  let wk = '<div class="muted small">This workout is no longer available.</div>';
+  if(w){
+    wk = '<div class="post-workout"><div class="day-head"><div class="date">' + escapeHtml(formatDate(w.date)) + '</div><span class="pill">' + escapeHtml(w.split) + '</span></div>' +
+      (formatTimeSummary(w) ? '<div class="time-text">' + formatTimeSummary(w) + '</div>' : '') +
+      w.exercises.map(ex => '<div class="ex-row"><div class="ex-name">' + escapeHtml(ex.name) + '</div><div class="sets">' + ex.sets.map(s => formatSetHtml(s)).join(', ') + '</div></div>').join('') + '</div>';
+  }
+  return '<div class="card post" data-post="' + escapeHtml(p.id) + '">' +
+    '<div class="post-head">' + avatar(p.user_id) + '<div class="post-who"><b>' + escapeHtml(nameOf(p.user_id)) + '</b><div class="muted small">@' + escapeHtml((soc.profiles[p.user_id] || {}).username || '') + ' &middot; ' + escapeHtml(ago(p.created_at)) + '</div></div>' +
+    (mine ? '<button class="linkbtn danger-text" data-act="del-post" data-post="' + escapeHtml(p.id) + '">Delete</button>' : '') + '</div>' +
+    (p.caption ? '<div class="caption">' + escapeHtml(p.caption) + '</div>' : '') + wk +
+    '<div class="post-actions"><button class="like-btn' + (liked ? ' liked' : '') + '" data-act="like" data-post="' + escapeHtml(p.id) + '" aria-pressed="' + (liked ? 'true' : 'false') + '">' + (liked ? '&#9829;' : '&#9825;') + ' ' + likes.size + '</button>' +
+    '<span class="muted small">' + cms.length + ' comment' + (cms.length === 1 ? '' : 's') + '</span></div>' +
+    cms.map(c => '<div class="comment"><b>' + escapeHtml(nameOf(c.user_id)) + '</b> ' + escapeHtml(c.body) +
+      ((auth && (c.user_id === auth.uid || mine)) ? ' <button class="linkbtn danger-text" data-act="del-comment" data-post="' + escapeHtml(p.id) + '" data-cid="' + escapeHtml(c.id) + '">x</button>' : '') + '</div>').join('') +
+    '<form class="comment-form" data-form="comment" data-post="' + escapeHtml(p.id) + '"><input type="text" name="body" maxlength="500" placeholder="Add a comment" value="' + escapeHtml(soc.drafts[p.id] || '') + '" autocomplete="off"><button class="btn secondary" type="submit">Post</button></form></div>';
+}
+function feedHtml(){
+  let h = '<div class="feed-top"><button class="btn secondary" data-act="refresh" style="padding:9px;">Refresh feed</button></div>';
+  if(soc.feed === null) return h + '<div class="empty">' + (soc.loading ? 'Loading...' : 'Pull to load your feed.') + '</div>';
+  if(!soc.feed.length) return h + '<div class="empty"><div class="big">Nothing here yet</div>Add friends in the Friends tab, then post a workout from History with the Share button.</div>';
+  h += soc.feed.map(postHtml).join('');
+  if(soc.more) h += '<button class="btn secondary" data-act="more">Load older posts</button>';
+  return h;
+}
+function friendsHtml(){
+  const fr = soc.fr;
+  if(!fr) return '<div class="empty">' + (soc.loading ? 'Loading...' : 'Could not load friends.') + '</div>';
+  const row = (uid, buttons) => '<div class="person">' + avatar(uid) + '<div class="post-who"><b>' + escapeHtml(nameOf(uid)) + '</b><div class="muted small">@' + escapeHtml((soc.profiles[uid] || {}).username || '') + '</div></div><div class="person-btns">' + buttons + '</div></div>';
+  const btn = (act, uid, label, cls) => '<button class="btn ' + (cls || 'secondary') + '" data-act="' + act + '" data-uid="' + escapeHtml(uid) + '">' + label + '</button>';
+  let h = '<div class="card"><div class="card-title">Find a friend</div><form data-form="search" class="row"><input type="search" name="q" placeholder="Their username" autocapitalize="none" autocorrect="off" maxlength="20" value="' + escapeHtml(soc.query) + '"><button class="btn" type="submit" style="flex:0 0 auto;">Search</button></form>';
+  if(soc.results){
+    if(!soc.results.length) h += '<p class="muted small">No one found. Usernames must be typed from the start, at least 3 letters.</p>';
+    h += soc.results.map(u => {
+      let b;
+      if(fr.friends.includes(u.id)) b = '<span class="muted small">Friends</span>';
+      else if(fr.outgoing.includes(u.id)) b = '<span class="muted small">Request sent</span>';
+      else if(fr.incoming.includes(u.id)) b = btn('accept', u.id, 'Accept', 'primary');
+      else b = btn('add-friend', u.id, 'Add', 'primary');
+      return row(u.id, b);
+    }).join('');
+  }
+  h += '</div>';
+  if(fr.incoming.length) h += '<div class="card"><div class="card-title">Friend requests</div>' + fr.incoming.map(u => row(u, btn('accept', u, 'Accept', 'primary') + btn('decline', u, 'Decline'))).join('') + '</div>';
+  if(fr.outgoing.length) h += '<div class="card"><div class="card-title">Sent requests</div>' + fr.outgoing.map(u => row(u, btn('cancel', u, 'Cancel'))).join('') + '</div>';
+  h += '<div class="card"><div class="card-title">Your friends (' + fr.friends.length + ')</div>' +
+    (fr.friends.length ? fr.friends.map(u => row(u, btn('unfriend', u, 'Remove', 'danger'))).join('') : '<p class="muted small">No friends yet. Search for a username above.</p>') + '</div>';
+  return h;
+}
+function meHtml(){
+  const p = me || {};
+  return '<div class="card"><div class="card-title">Your profile</div>' +
+    '<div class="muted small">Signed in as ' + escapeHtml(auth.email || '') + '</div>' +
+    '<label class="field">Username</label><div class="static-field">@' + escapeHtml(p.username || '...') + '</div>' +
+    '<form data-form="profile"><label class="field">Display name</label><input type="text" name="display" maxlength="40" value="' + escapeHtml(p.display_name || '') + '">' +
+    '<button class="btn secondary" type="submit" style="margin-top:12px;">Save name</button></form></div>' +
+    '<div class="card"><div class="card-title">Backup</div><p class="muted small" id="syncLine">' + escapeHtml(syncLineText()) + '</p>' +
+    '<p class="muted small">Workouts save on this device first and upload automatically whenever you are online.</p>' +
+    '<button class="btn secondary" data-act="sync-now">Sync now</button></div>' +
+    '<div class="card"><div class="card-title">Account</div>' +
+    '<button class="btn secondary" data-act="signout">Sign out</button>' +
+    '<p class="muted small">Signing out keeps your workouts on this device.</p>' +
+    '<button class="btn danger" data-act="delete-account" style="margin-top:6px;">Delete my account</button></div>';
+}
+
+/* ---------- Social data ---------- */
+function inList(ids){ return '(' + ids.filter(i => UUID_RE.test(i)).join(',') + ')'; }
+async function fetchProfiles(ids){
+  const need = [...new Set(ids)].filter(i => UUID_RE.test(i) && !soc.profiles[i]);
+  if(!need.length) return;
+  const r = await api('GET', '/rest/v1/profiles?select=id,username,display_name&id=in.' + inList(need));
+  if(r.ok && Array.isArray(r.data)) r.data.forEach(p => { if(isObj(p) && UUID_RE.test(String(p.id))) soc.profiles[p.id] = { id: p.id, username: String(p.username || ''), display_name: String(p.display_name || '') }; });
+}
+async function loadFeed(more){
+  if(!auth || soc.loading) return;
+  soc.loading = true; soc.msg = '';
+  if(!more && soc.feed === null) renderSocial();
+  const LIM = 20;
+  let q = '/rest/v1/posts?select=id,user_id,workout_id,caption,snapshot,created_at&order=created_at.desc&limit=' + LIM;
+  if(more && soc.feed && soc.feed.length) q += '&created_at=lt.' + encodeURIComponent(soc.feed[soc.feed.length - 1].created_at);
+  const r = await api('GET', q);
+  if(!r.ok || !Array.isArray(r.data)){
+    soc.loading = false;
+    soc.msg = r.status === 0 ? "Can't reach the server. Showing what was loaded before." : 'Could not load the feed.';
+    if(soc.feed === null) soc.feed = [];
+    renderSocial(); return;
+  }
+  const posts = r.data.filter(p => isObj(p) && UUID_RE.test(String(p.id)) && UUID_RE.test(String(p.user_id)));
+  const ids = posts.map(p => p.id);
+  const [lk, cm] = await Promise.all([
+    ids.length ? api('GET', '/rest/v1/post_likes?select=post_id,user_id&post_id=in.' + inList(ids) + '&limit=1000') : { ok: true, data: [] },
+    ids.length ? api('GET', '/rest/v1/post_comments?select=id,post_id,user_id,body,created_at&post_id=in.' + inList(ids) + '&order=created_at.asc&limit=1000') : { ok: true, data: [] }
+  ]);
+  if(!more){ soc.likes = {}; soc.comments = {}; }
+  ids.forEach(i => { soc.likes[i] = new Set(); soc.comments[i] = []; });
+  if(lk.ok && Array.isArray(lk.data)) lk.data.forEach(l => { if(isObj(l) && soc.likes[l.post_id]) soc.likes[l.post_id].add(l.user_id); });
+  const cs = (cm.ok && Array.isArray(cm.data)) ? cm.data.filter(c => isObj(c) && soc.comments[c.post_id]) : [];
+  cs.forEach(c => soc.comments[c.post_id].push({ id: String(c.id), user_id: String(c.user_id), body: String(c.body || '') }));
+  await fetchProfiles([...posts.map(p => p.user_id), ...cs.map(c => c.user_id)]);
+  soc.feed = more && soc.feed ? soc.feed.concat(posts) : posts;
+  soc.more = posts.length === LIM;
+  soc.loading = false;
+  renderSocial();
+}
+async function loadFriends(quiet){
+  if(!auth) return;
+  const r = await api('GET', '/rest/v1/friendships?select=requester,addressee,status&limit=1000');
+  if(!r.ok || !Array.isArray(r.data)){ if(!quiet){ soc.msg = 'Could not load friends.'; renderSocial(); } return; }
+  const fr = { friends: [], incoming: [], outgoing: [] };
+  for(const f of r.data){
+    if(!isObj(f) || !UUID_RE.test(String(f.requester)) || !UUID_RE.test(String(f.addressee))) continue;
+    const other = f.requester === auth.uid ? f.addressee : f.requester;
+    if(f.status === 'accepted') fr.friends.push(other);
+    else if(f.addressee === auth.uid) fr.incoming.push(other);
+    else fr.outgoing.push(other);
+  }
+  await fetchProfiles([...fr.friends, ...fr.incoming, ...fr.outgoing]);
+  soc.fr = fr;
+  updateSocialBadge();
+  if(currentViewKey() === 'social' && !quiet) renderSocial();
+  else if(currentViewKey() === 'social' && soc.tab === 'friends') renderSocial();
+}
+async function openSocial(){
+  if(!CLOUD_ON || !auth){ renderSocial(); return; }
+  renderSocial();
+  if(soc.tab === 'feed') { await loadFriendsIfNeeded(); await loadFeed(false); }
+  else if(soc.tab === 'friends') await loadFriends(false);
+  updateSyncLine();
+}
+async function loadFriendsIfNeeded(){ if(!soc.fr) await loadFriends(true); }
+
+/* ---------- Social actions ---------- */
+function say(msg){ soc.msg = msg || ''; renderSocial(); }
+async function withBusy(fn){
+  if(soc.busy) return;
+  soc.busy = true;
+  try{ await fn(); }finally{ soc.busy = false; }
+}
+async function friendWrite(method, path, body, okMsg){
+  const r = await api(method, path, body);
+  if(r.ok){ soc.msg = okMsg || ''; await loadFriends(true); soc.feed = null; renderSocial(); if(soc.tab === 'feed') loadFeed(false); return true; }
+  soc.msg = r.status === 409 ? 'A request already exists between you two. Check the Requests list.' : errText(r, 'That did not work. Try again.');
+  renderSocial(); return false;
+}
+async function onAct(act, el){
+  const uid = el.dataset.uid, post = el.dataset.post;
+  if(act === 'tab'){ soc.tab = el.dataset.tab; soc.msg = ''; renderSocial(); if(soc.tab === 'feed') { await loadFriendsIfNeeded(); loadFeed(false); } else if(soc.tab === 'friends') loadFriends(false); else { await loadMe(); renderSocial(); updateSyncLine(); } }
+  else if(act === 'mode'){ soc.mode = el.dataset.mode; soc.msg = ''; authNotice = ''; renderSocial(); }
+  else if(act === 'forgot'){
+    const form = socEl().querySelector('form'); const email = form ? form.elements.email.value.trim() : '';
+    if(!email){ say('Type your email above first, then tap Forgot password.'); return; }
+    const r = await rawFetch('/auth/v1/recover', { method: 'POST', body: { email } });
+    say(r.ok ? 'If that email has an account, a reset link is on its way.' : errText(r));
+  }
+  else if(act === 'refresh'){ soc.feed = null; await loadFriends(true); loadFeed(false); }
+  else if(act === 'more'){ loadFeed(true); }
+  else if(act === 'like'){
+    const set = soc.likes[post] || (soc.likes[post] = new Set()); const had = set.has(auth.uid);
+    if(had) set.delete(auth.uid); else set.add(auth.uid);
+    renderSocial();
+    const r = had ? await api('DELETE', '/rest/v1/post_likes?post_id=eq.' + encodeURIComponent(post) + '&user_id=eq.' + encodeURIComponent(auth.uid))
+                  : await api('POST', '/rest/v1/post_likes', { post_id: post }, { Prefer: 'return=minimal' });
+    if(!r.ok && r.status !== 409){ if(had) set.add(auth.uid); else set.delete(auth.uid); soc.msg = errText(r, 'Could not update the like.'); renderSocial(); }
+  }
+  else if(act === 'del-post'){
+    if(!confirm('Delete this post? Your workout stays in your history.')) return;
+    const r = await api('DELETE', '/rest/v1/posts?id=eq.' + encodeURIComponent(post));
+    if(r.ok){ soc.feed = (soc.feed || []).filter(p => p.id !== post); soc.msg = 'Post deleted.'; } else soc.msg = errText(r, 'Could not delete the post.');
+    renderSocial();
+  }
+  else if(act === 'del-comment'){
+    const r = await api('DELETE', '/rest/v1/post_comments?id=eq.' + encodeURIComponent(el.dataset.cid));
+    if(r.ok) soc.comments[post] = (soc.comments[post] || []).filter(c => c.id !== el.dataset.cid); else soc.msg = errText(r, 'Could not delete the comment.');
+    renderSocial();
+  }
+  else if(act === 'add-friend'){ await withBusy(() => friendWrite('POST', '/rest/v1/friendships', { requester: auth.uid, addressee: uid }, 'Friend request sent.')); }
+  else if(act === 'accept'){ await withBusy(() => friendWrite('PATCH', '/rest/v1/friendships?requester=eq.' + encodeURIComponent(uid) + '&addressee=eq.' + encodeURIComponent(auth.uid), { status: 'accepted' }, 'You are now friends.')); }
+  else if(act === 'decline'){ await withBusy(() => friendWrite('DELETE', '/rest/v1/friendships?requester=eq.' + encodeURIComponent(uid) + '&addressee=eq.' + encodeURIComponent(auth.uid), undefined, 'Request declined.')); }
+  else if(act === 'cancel'){ await withBusy(() => friendWrite('DELETE', '/rest/v1/friendships?requester=eq.' + encodeURIComponent(auth.uid) + '&addressee=eq.' + encodeURIComponent(uid), undefined, 'Request cancelled.')); }
+  else if(act === 'unfriend'){
+    if(!confirm('Remove ' + nameOf(uid) + ' from your friends? You will stop seeing each other\'s posts.')) return;
+    const f = '(and(requester.eq.' + auth.uid + ',addressee.eq.' + uid + '),and(requester.eq.' + uid + ',addressee.eq.' + auth.uid + '))';
+    await withBusy(() => friendWrite('DELETE', '/rest/v1/friendships?or=' + encodeURIComponent(f), undefined, 'Friend removed.'));
+  }
+  else if(act === 'sync-now'){ sync.err = ''; await syncNow(); }
+  else if(act === 'signout'){ await cloudSignOut(); soc.msg = ''; authNotice = 'Signed out. Your workouts are still on this device.'; renderSocial(); }
+  else if(act === 'delete-account'){
+    const uname = me && me.username;
+    if(!uname){ say('Open the Me tab again once your profile has loaded.'); return; }
+    const typed = prompt('This permanently deletes your account, your cloud backup, your posts and your friendships. Workouts on this device are kept.\n\nType your username (' + uname + ') to confirm:');
+    if(typed === null) return;
+    if(typed.trim().toLowerCase() !== uname.toLowerCase()){ say('That did not match your username, so nothing was deleted.'); return; }
+    const r = await api('POST', '/rest/v1/rpc/delete_my_account', {});
+    if(!r.ok){ say(errText(r, 'Could not delete the account.')); return; }
+    await cloudSignOut(); jdel(SYNC_KEY); jdel(PUSHED_KEY); jdel(TOMB_KEY); jset(STAMP_KEY, {}); cloudInitStamps();
+    authNotice = 'Your account was deleted. Your workouts are still on this device.'; renderSocial();
+  }
+}
+async function onForm(name, form){
+  const f = form.elements;
+  if(name === 'signin' || name === 'signup'){
+    if(soc.busy) return;
+    const email = f.email.value.trim(), password = f.password.value;
+    soc.fv = { email, username: f.username ? f.username.value.trim() : '', display: f.display ? f.display.value.trim() : '' };
+    soc.busy = true; soc.msg = ''; authNotice = ''; renderSocial();
+    let res;
+    try{
+      if(name === 'signin') res = await cloudSignIn(email, password);
+      else {
+        const username = f.username.value.trim().toLowerCase();
+        if(!/^[a-z0-9_]{3,20}$/.test(username)) res = { error: 'Usernames use letters, numbers and underscore, 3 to 20 characters.' };
+        else if(password.length < 8) res = { error: 'Use a password with at least 8 characters.' };
+        else {
+          const chk = await rawFetch('/rest/v1/rpc/username_available', { method: 'POST', body: { name: username } });
+          if(chk.ok && chk.data === false) res = { error: 'That username is taken. Try another.' };
+          else res = await cloudSignUp(email, password, username, f.display.value.trim());
+        }
+      }
+    }finally{ soc.busy = false; }
+    if(res.error) soc.msg = res.error;
+    else if(res.confirm){ soc.mode = 'signin'; soc.msg = 'Account created. Check your email to confirm it, then sign in.'; }
+    else { soc.tab = 'feed'; soc.msg = ''; soc.fv = {}; soc.mode = 'signin'; await openSocial(); return; }
+    renderSocial();
+  }
+  else if(name === 'comment'){
+    const post = form.dataset.post, body = f.body.value.trim();
+    if(!body) return;
+    soc.drafts[post] = '';
+    const r = await api('POST', '/rest/v1/post_comments', { post_id: post, body }, { Prefer: 'return=representation' });
+    if(r.ok && Array.isArray(r.data) && r.data[0]){ (soc.comments[post] = soc.comments[post] || []).push({ id: String(r.data[0].id), user_id: auth.uid, body }); soc.profiles[auth.uid] = soc.profiles[auth.uid] || me; }
+    else { soc.drafts[post] = body; soc.msg = errText(r, 'Could not post the comment.'); }
+    renderSocial();
+  }
+  else if(name === 'search'){
+    const q = f.q.value.trim().toLowerCase().replace(/^@/, ''); soc.query = q;
+    if(q.length < 3){ soc.results = null; say('Type at least 3 letters of their username.'); return; }
+    const r = await api('POST', '/rest/v1/rpc/find_users', { prefix: q });
+    if(!r.ok || !Array.isArray(r.data)){ say(errText(r, 'Search failed.')); return; }
+    soc.results = r.data.filter(u => isObj(u) && UUID_RE.test(String(u.id)));
+    soc.results.forEach(u => { soc.profiles[u.id] = { id: u.id, username: String(u.username || ''), display_name: String(u.display_name || '') }; });
+    soc.msg = ''; renderSocial();
+  }
+  else if(name === 'profile'){
+    const display = f.display.value.trim().slice(0, 40);
+    const r = await api('PATCH', '/rest/v1/profiles?id=eq.' + encodeURIComponent(auth.uid), { display_name: display }, { Prefer: 'return=minimal' });
+    if(r.ok){ if(me) me.display_name = display; soc.profiles[auth.uid] = me; soc.msg = 'Saved.'; } else soc.msg = errText(r, 'Could not save.');
+    renderSocial();
+  }
+  else if(name === 'share'){ /* handled by the share sheet */ }
+}
+
+/* ---------- Share a workout ---------- */
+let sharing = null; // {w, busy}
+function openShare(id){
+  if(!CLOUD_ON){ alert('Sharing needs an account, and this copy of the app has no cloud connection set up.'); return; }
+  if(!auth){
+    alert('Create an account or sign in first, then come back and tap Share.');
+    document.querySelector('.tab-btn[data-view="social"]').click();
+    return;
+  }
+  const w = workouts.find(x => x.id === id); const c = w && canonWorkout(w);
+  if(!c) return;
+  sharing = { w: c, busy: false };
+  const rows = c.exercises.map(ex => '<div class="ex-row"><div class="ex-name">' + escapeHtml(ex.name) + '</div><div class="sets">' + ex.sets.map(s => formatSetHtml(s)).join(', ') + '</div></div>').join('');
+  document.getElementById('shareBody').innerHTML =
+    '<div class="card" style="margin-bottom:12px;"><div class="day-head"><div class="date">' + escapeHtml(formatDate(c.date)) + '</div><span class="pill">' + escapeHtml(c.split) + '</span></div>' + rows + '</div>' +
+    '<label class="field">Caption (optional)</label><textarea id="shareCaption" maxlength="500" rows="3" placeholder="How did it go?"></textarea>' +
+    '<p class="muted small" id="shareMsg">Only your friends can see this post. Your full workout history stays private.</p>' +
+    '<button class="btn" id="sharePostBtn">Post to friends</button>' +
+    '<button class="btn secondary" id="shareCancelBtn" style="margin-top:8px;">Cancel</button>';
+  document.getElementById('shareBackdrop').classList.add('active');
+  document.getElementById('shareSheet').classList.add('active');
+  document.getElementById('sharePostBtn').addEventListener('click', doShare);
+  document.getElementById('shareCancelBtn').addEventListener('click', closeShare);
+}
+function closeShare(){
+  document.getElementById('shareBackdrop').classList.remove('active');
+  document.getElementById('shareSheet').classList.remove('active');
+  sharing = null;
+}
+async function doShare(){
+  if(!sharing || sharing.busy) return;
+  sharing.busy = true;
+  const btn = document.getElementById('sharePostBtn'), msg = document.getElementById('shareMsg');
+  btn.disabled = true; btn.textContent = 'Posting...';
+  const w = sharing.w;
+  const snapshot = { date: w.date, split: w.split, exercises: w.exercises };
+  if(w.startTime) snapshot.startTime = w.startTime;
+  if(w.endTime) snapshot.endTime = w.endTime;
+  const caption = document.getElementById('shareCaption').value.trim().slice(0, 500);
+  const r = await api('POST', '/rest/v1/posts', { workout_id: w.id, caption, snapshot }, { Prefer: 'return=minimal' });
+  if(r.ok){
+    closeShare();
+    soc.tab = 'feed'; soc.feed = null; soc.msg = 'Posted.';
+    document.querySelector('.tab-btn[data-view="social"]').click();
+  }else{
+    sharing.busy = false; btn.disabled = false; btn.textContent = 'Post to friends';
+    msg.textContent = errText(r, 'Could not post. Your caption is still here, try again.');
+  }
+}
+
+/* ---------- wiring ---------- */
+if(!CLOUD_ON) document.body.classList.add('no-cloud');
+if(CLOUD_ON){
+  cloudInitStamps();
+  const root = document.getElementById('view-social');
+  root.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if(el && root.contains(el)){ e.preventDefault(); onAct(el.dataset.act, el); }
+  });
+  root.addEventListener('submit', e => {
+    const form = e.target.closest('form[data-form]');
+    if(form){ e.preventDefault(); onForm(form.dataset.form, form); }
+  });
+  root.addEventListener('input', e => {
+    const form = e.target.closest('form[data-form="comment"]');
+    if(form) soc.drafts[form.dataset.post] = e.target.value;
+  });
+  document.getElementById('shareBackdrop').addEventListener('click', closeShare);
+  document.addEventListener('visibilitychange', () => { if(!document.hidden){ syncSoon(300); if(auth) loadFriends(true); } });
+  window.addEventListener('online', () => syncSoon(300));
+  setInterval(() => { if(!document.hidden && auth) syncSoon(0); }, 60000);
+  if(auth){ loadMe(); loadFriends(true); syncSoon(800); }
+}
 
 /* Offline support: cache the app shell on first successful load so it opens
    without a network connection afterward. sw.js must be deployed alongside this file. */
