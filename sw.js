@@ -7,7 +7,11 @@ const APP_SHELL = ['./', './index.html', './icon.png', './config.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    // Cache each file on its own so one missing file (for example config.js) can never stop the app
+    // from installing for offline use.
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(APP_SHELL.map((url) => cache.add(url).catch(() => {})))
+    )
   );
   self.skipWaiting();
 });

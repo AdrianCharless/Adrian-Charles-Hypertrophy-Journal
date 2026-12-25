@@ -1727,6 +1727,8 @@ function jset(key, val){
   try{ localStorage.setItem(key, JSON.stringify(val)); return true; }catch(e){ return false; }
 }
 function jdel(key){ try{ localStorage.removeItem(key); }catch(e){} }
+/* Bookkeeping maps must be plain objects. Anything else (damaged or foreign data) is treated as empty. */
+function jobj(key){ const v = jget(key, {}); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }
 
 let auth = CLOUD_ON ? jget(AUTH_KEY, null) : null;
 if(auth && (typeof auth.access !== 'string' || typeof auth.refresh !== 'string' || !UUID_RE.test(String(auth.uid)))) auth = null;
@@ -1816,11 +1818,23 @@ function hashStr(s){ let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 
 function canonWorkout(w){ const c = cleanWorkout(w); return c || null; }
 function canonJson(w){ const c = canonWorkout(w); return c ? JSON.stringify(c) : null; }
 
+/* Very old data can contain workouts with no id. They were given a fresh random id on every load,
+   which would make them look new to the cloud each time. Save the ids once so they stay stable.
+   Only adds the missing ids; every other value is kept as is. */
+function persistMissingIds(){
+  let rawNow = null, parsed = null;
+  try{ rawNow = localStorage.getItem(STORE_KEY); parsed = rawNow ? JSON.parse(rawNow) : null; }catch(e){ return; }
+  if(!Array.isArray(parsed)) return;
+  const needs = parsed.some(w => isObj(w) && !(typeof w.id === 'string' && ID_RE.test(w.id)));
+  if(needs) saveWorkouts();
+}
 /* Runs once at start: workouts that existed before cloud support get the oldest possible
    timestamp, so anything already in the cloud wins a tie and nothing local is ever lost. */
 function cloudInitStamps(){
   if(!CLOUD_ON) return;
-  if(localStorage.getItem(STAMP_KEY) !== null) return;
+  persistMissingIds();
+  const cur = jget(STAMP_KEY, null);
+  if(cur && typeof cur === 'object' && !Array.isArray(cur)) return;
   const stamps = {};
   for(const w of workouts){ const j = canonJson(w); if(j) stamps[w.id] = { h: hashStr(j), u: 1 }; }
   jset(STAMP_KEY, stamps);
@@ -1828,7 +1842,7 @@ function cloudInitStamps(){
 /* Called after every successful local save. */
 function cloudNoteChange(){
   if(!CLOUD_ON) return;
-  const stamps = jget(STAMP_KEY, {}), tombs = jget(TOMB_KEY, {}), pushed = jget(PUSHED_KEY, {});
+  const stamps = jobj(STAMP_KEY), tombs = jobj(TOMB_KEY), pushed = jobj(PUSHED_KEY);
   const now = Date.now(); const seen = {};
   for(const w of workouts){
     const j = canonJson(w); if(!j) continue;
@@ -1849,7 +1863,7 @@ function cloudNoteChange(){
 }
 function unsyncedCount(){
   if(!CLOUD_ON) return 0;
-  const stamps = jget(STAMP_KEY, {}), pushed = jget(PUSHED_KEY, {}), tombs = jget(TOMB_KEY, {});
+  const stamps = jobj(STAMP_KEY), pushed = jobj(PUSHED_KEY), tombs = jobj(TOMB_KEY);
   let n = Object.keys(tombs).length;
   for(const w of workouts){ const s = stamps[w.id]; if(s && pushed[w.id] !== s.h) n++; }
   return n;
@@ -1860,7 +1874,11 @@ const sync = { busy: false, again: false, timer: null, last: 0, err: '' };
 function syncSoon(ms){ if(!CLOUD_ON || !auth) return; clearTimeout(sync.timer); sync.timer = setTimeout(syncNow, ms == null ? 1500 : ms); }
 
 async function cloudPush(){
-  const stamps = jget(STAMP_KEY, {}), pushed = jget(PUSHED_KEY, {}), tombs = jget(TOMB_KEY, {});
+  const stamps = jobj(STAMP_KEY), pushed = jobj(PUSHED_KEY), tombs = jobj(TOMB_KEY);
+  // Safety net: a workout with no stamp (should not happen) is treated as pre-existing, oldest priority, and still uploaded.
+  let added = false;
+  for(const w of workouts){ if(!stamps[w.id]){ const j = canonJson(w); if(j){ stamps[w.id] = { h: hashStr(j), u: 1 }; added = true; } } }
+  if(added) jset(STAMP_KEY, stamps);
   const rows = [];
   for(const w of workouts){
     const s = stamps[w.id], c = canonWorkout(w);
@@ -1873,7 +1891,7 @@ async function cloudPush(){
     list.map(r => ({ user_id: r.user_id, id: r.id, data: r.data, deleted: r.deleted, updated_at: r.updated_at })),
     { Prefer: 'resolution=merge-duplicates,return=minimal' });
   const markDone = (list) => {
-    const p = jget(PUSHED_KEY, {}), t = jget(TOMB_KEY, {});
+    const p = jobj(PUSHED_KEY), t = jobj(TOMB_KEY);
     for(const r of list){
       if(r._t){ if(t[r.id] === r.updated_at) delete t[r.id]; delete p[r.id]; }
       else p[r.id] = r._h;
@@ -1902,7 +1920,7 @@ async function cloudPush(){
 
 /* Merge rows from the cloud into this device. Newest change wins, per workout. */
 function applyRemote(rows){
-  const stamps = jget(STAMP_KEY, {}), tombs = jget(TOMB_KEY, {}), pushed = jget(PUSHED_KEY, {});
+  const stamps = jobj(STAMP_KEY), tombs = jobj(TOMB_KEY), pushed = jobj(PUSHED_KEY);
   const orig = { stamps: JSON.stringify(stamps), tombs: JSON.stringify(tombs), pushed: JSON.stringify(pushed) };
   const byId = new Map(workouts.map(w => [w.id, w]));
   let changed = false;
@@ -1937,7 +1955,8 @@ function applyRemote(rows){
   return true;
 }
 async function cloudPull(){
-  const st = jget(SYNC_KEY, null) || { uid: auth.uid, cursor: EPOCH };
+  const st = jobj(SYNC_KEY);
+  if(!st.uid) st.uid = auth.uid;
   let cursor = typeof st.cursor === 'string' ? st.cursor : EPOCH;
   let any = false, lastSeen = null;
   for(let guard = 0; guard < 200; guard++){
@@ -2027,7 +2046,7 @@ function stashOtherAccount(oldUid){
   refreshViewsAfterSync();
 }
 async function afterSignIn(){
-  const st = jget(SYNC_KEY, null);
+  const st = jobj(SYNC_KEY);
   if(st && st.uid && st.uid !== auth.uid){
     if(!confirm('This device still holds workouts from a different account. They will be kept in a backup on this device and not mixed into this account. Continue?')){
       await cloudSignOut();
@@ -2037,6 +2056,7 @@ async function afterSignIn(){
     catch(e){ alert("Couldn't set the other account's workouts aside (storage is full), so you were not signed in. Nothing was changed."); await cloudSignOut(); return false; }
   }
   jset(SYNC_KEY, { uid: auth.uid, cursor: EPOCH });
+  jdel(PUSHED_KEY); // re-offer everything on the phone; the server ignores copies it already has
   authNotice = '';
   await loadMe();
   soc.feed = null; soc.fr = null;
@@ -2324,7 +2344,7 @@ async function onAct(act, el){
     if(typed.trim().toLowerCase() !== uname.toLowerCase()){ say('That did not match your username, so nothing was deleted.'); return; }
     const r = await api('POST', '/rest/v1/rpc/delete_my_account', {});
     if(!r.ok){ say(errText(r, 'Could not delete the account.')); return; }
-    await cloudSignOut(); jdel(SYNC_KEY); jdel(PUSHED_KEY); jdel(TOMB_KEY); jset(STAMP_KEY, {}); cloudInitStamps();
+    await cloudSignOut(); jdel(SYNC_KEY); jdel(PUSHED_KEY); jdel(TOMB_KEY); jdel(STAMP_KEY); cloudInitStamps();
     authNotice = 'Your account was deleted. Your workouts are still on this device.'; renderSocial();
   }
 }
